@@ -82,3 +82,42 @@ def draw_skeleton_landmarks(frame, results):
         custom_landmark_drawing(results.pose_landmarks)
 
     return frame
+
+def blur_detection(frame, skeleton_results, padding=30):
+    """
+    Blur a detection region in the frame based on skeleton pose landmarks.
+    
+    Parameters:
+        frame: The input frame
+        skeleton_results: MediaPipe pose detection results
+        padding: Padding around the detected skeleton (default: 30px)
+    
+    Returns:
+        Frame with the region blurred
+    """
+    if not (skeleton_results and skeleton_results.pose_landmarks):
+        return frame
+
+    height, width = frame.shape[:2]
+    landmarks = skeleton_results.pose_landmarks.landmark
+    
+    # Get ALL landmark coordinates for full body blurring
+    x_coords = [int(point.x * width) for point in landmarks]
+    y_coords = [int(point.y * height) for point in landmarks]
+    
+    # Create bounding box around entire skeleton
+    x1, y1 = min(x_coords), min(y_coords)
+    x2, y2 = max(x_coords), max(y_coords)
+    
+    # Add padding
+    x1 = max(0, x1 - padding)
+    y1 = max(0, y1 - padding)
+    x2 = min(width, x2 + padding)
+    y2 = min(height, y2 + padding)    # Paint the region black
+    frame[y1:y2, x1:x2] = 0  # 0 represents black in all channels
+    
+    # # Show the frame with the blacked out region
+    # cv2.imshow('Skeleton Detection Progress', frame)
+    # cv2.waitKey(1)  # Wait for 1ms to update the display
+    
+    return frame

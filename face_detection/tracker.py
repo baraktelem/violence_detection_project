@@ -6,18 +6,19 @@ from typing import Tuple, Optional
 class Tracker:
     NUM_OF_FRAMES_TO_TRACK = 100  # Maximum number of frames to track an object before re-detection
     OVERLAP_THRESHOLD = 0.2
+    CONFIDENCE_THRESHOLD = 0.5  # Minimum confidence to consider tracking successful
 
-    def __init__(self, bbox_color=None):
+    def __init__(self, bbox_color=None, frames_to_track=NUM_OF_FRAMES_TO_TRACK):
         self.tracker = cv2.TrackerCSRT_create() 
         self.frame_counter = 0  # Frame counter to track how many frames the tracker has been active
         self.bbox = None  # Bounding box (to be set during initialization)
+        self.NUM_OF_FRAMES_TO_TRACK = frames_to_track
         if bbox_color is not None:
             self.bbox_color = bbox_color
         else:
             self.bbox_color = (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))  # Random color for the bounding box
-
-        # Load the Haar cascade classifier once during initialization
-        self.face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+        self.detection_source = None
+        self.template = None  # Store the initial template for comparison
 
     def initialize_tracker(self, frame, prediction):
         """
@@ -28,30 +29,94 @@ class Tracker:
         if self.tracker is None:
             self.tracker = cv2.TrackerCSRT_create()
             
-        self.bbox = self.convert_prediction_bbox(prediction)
+        # Get the bbox directly if it's a tuple/list, or extract from prediction if it's a dict
+        if isinstance(prediction, dict):
+            bbox = prediction['bbox']
+            self.detection_source = prediction.get('source', 'unknown')
+        else:
+            bbox = prediction
+            self.detection_source = 'unknown'
+            
+        # Convert [x1, y1, x2, y2] to (x, y, w, h)
+        x1, y1, x2, y2 = bbox
+        self.bbox = (int(x1), int(y1), int(x2 - x1), int(y2 - y1))
+        
         self.tracker.init(frame, self.bbox)  # Initialize the tracker with the frame and bounding box
         self.frame_counter = 0  # Reset frame counter
-        return self  # Returning self allows method chaining or direct access to the object
 
-    def update_tracker(self, frame) -> Tuple[bool, Optional[Tuple[int, int, int, int]]]:
+        # Store the initial template
+        x, y, w, h = self.bbox
+        self.template = frame[y:y+h, x:x+w].copy()
+        return self  # Returning self allows method chaining
+
+    def calculate_tracking_confidence(self, frame):
+        """
+        Calculate tracking confidence score using template matching
+        Returns a score between 0 and 1, where 1 is perfect match
+        """
+        if self.template is None or self.bbox is None:
+            return 0.0
+
+        # Get current region
+        x, y, w, h = map(int, self.bbox)
+        if x < 0 or y < 0 or x+w >= frame.shape[1] or y+h >= frame.shape[0]:
+            return 0.0  # Out of bounds
+
+        current_region = frame[y:y+h, x:x+w]        # Resize regions to the minimum dimensions
+        if current_region.shape != self.template.shape:
+            try:
+                # Get minimum height and width
+                min_height = min(current_region.shape[0], self.template.shape[0])
+                min_width = min(current_region.shape[1], self.template.shape[1])
+                
+                # Resize both regions to minimum dimensions
+                current_region = cv2.resize(current_region, (min_width, min_height))
+                self.template = cv2.resize(self.template, (min_width, min_height))
+            except cv2.error:
+                return 0.0
+
+        # Calculate normalized cross-correlation coefficient
+        try:
+            result = cv2.matchTemplate(current_region, self.template, cv2.TM_CCOEFF_NORMED)
+            confidence = float(result[0][0])
+            # Convert from [-1, 1] to [0, 1] range
+            confidence = (confidence + 1) / 2
+        except cv2.error:
+            confidence = 0.0
+
+        # Update template with current region for next comparison if confidence is high
+        if confidence > 0.7:
+            self.template = current_region.copy()
+
+        return confidence
+
+    def update_tracker(self, frame, advance_counter=True):
         """
         Updates the tracker with a new frame and returns the updated bounding box.
         If the tracker exceeds the specified number of frames to track, it stops tracking.
         """
-        self.frame_counter += 1  # Increment frame counter
+        self.frame_counter = self.frame_counter + 1 if advance_counter else self.frame_counter  # Increment frame counter if specified
 
         # If the tracker has been active for more than the specified number of frames, destroy it
         if self.frame_counter >= self.NUM_OF_FRAMES_TO_TRACK:
             self.destroy_tracker()
             return False, None  # Return False to indicate tracking failure
+        elif self.frame_counter >= self.NUM_OF_FRAMES_TO_TRACK * 0.5:
+            self.detection_source = 're-detection'  # Change detection source to indicate re-detection phase
 
         ok, new_bbox = self.tracker.update(frame)  # Update the tracker with the new frame
         if not ok:  # Tracking failed
             self.destroy_tracker()
             return False, None
 
-        # save new bounding box coordinates
+        # Update bbox and calculate confidence
         self.bbox = new_bbox
+        confidence = self.calculate_tracking_confidence(frame)
+
+        # Return False if confidence is too low
+        if confidence < self.CONFIDENCE_THRESHOLD:
+            self.destroy_tracker()
+            return False, None
 
         return True, new_bbox  # Return updated bounding box if tracking is successful
 
@@ -63,7 +128,14 @@ class Tracker:
         self.tracker = None  # Set the tracker reference to None
 
     def check_bbox_overlap(self, prediction):
-        pred_bbox = self.convert_prediction_bbox(prediction)
+        """Calculate IoU between current tracker bbox and new detection"""
+        if isinstance(prediction, dict):
+            x1, y1, x2, y2 = prediction['bbox']
+            pred_bbox = (x1, y1, x2 - x1, y2 - y1)
+        else:
+            x1, y1, x2, y2 = prediction
+            pred_bbox = (x1, y1, x2 - x1, y2 - y1)
+
         x_track, y_track, w_track, h_track = self.bbox
         x_pred, y_pred, w_pred, h_pred = pred_bbox
 
@@ -89,16 +161,3 @@ class Tracker:
         iou = intersection_area / union_area if union_area > 0 else 0.0
 
         return iou
-
-    def convert_prediction_bbox(self, prediction) -> Tuple[int, int, int, int]:
-        # Extract the bounding box from the prediction (center x, center y, width, height)
-        x_center, y_center, width, height = prediction['x'], prediction['y'], prediction['width'], prediction['height']
-        
-        # Convert to top-left corner (x, y) and width and height for OpenCV tracker
-        x = int(x_center - width / 2)
-        y = int(y_center - height / 2)
-        w = int(width)
-        h = int(height)
-        
-        converted_bbox = (x, y, w, h)  # Bounding box in (x, y, width, height)
-        return converted_bbox

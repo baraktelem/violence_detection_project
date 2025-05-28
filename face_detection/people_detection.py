@@ -1,17 +1,17 @@
 from roboflow import Roboflow
 import supervision as sv
 import cv2
-from tracker import Tracker  # Import the Tracker class
 import os
 import datetime
 import requests  # Add requests import
 import time  # Add time import
 
+from tracker import Tracker  # Import the Tracker class
 import skeleton  # Import the skeleton detection module
 
 # model parameters
 # These parameters are used to set the initial confidence levels for detection and tracking in the model.
-MODEL_DETECTION_CONFIDENCE_THRESHOLD = 50  # his line sets the initial confidence threshold for the model's predictions (for all predictions)
+MODEL_DETECTION_CONFIDENCE_THRESHOLD = 50  # this line sets the initial confidence threshold for the model's predictions (for all predictions)
 MODEL_ALLOWED_OVERLAP = 20     # A value of x means that if two bounding boxes overlap by more than x%, the one with the lower confidence score will be removed.
 MODEL_PERSON_DETECTION_THRESHOLD = 0.1  # Confidence threshold for detecting a person
 

@@ -1,0 +1,90 @@
+Detected 16 video files in input directory
+RetinaFace disabled
+Skeleton detects every 1 frames with min detection: 0.5, and min tracking confidence: 0.5
+
+[20:35] Processing video 1: fall.mp4
+	1. Video Parameters:
+		Frame Width: 400
+		Frame Height: 300
+		FPS: 30
+		Number of Frames: 90
+[20:36] Finished processing video 1
+
+[20:36] Processing video 2: four_people_struggle_proximity.mp4
+	2. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 90
+[20:38] Finished processing video 2
+
+[20:38] Processing video 3: four_people_violence_fast_movement.mp4
+	3. Video Parameters:
+		Frame Width: 640
+		Frame Height: 360
+		FPS: 30
+		Number of Frames: 150
+[20:43] Finished processing video 3
+
+[20:43] Processing video 4: hospital_exp.mp4
+	4. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 1048
+[20:55] Finished processing video 4
+
+[20:55] Processing video 5: hospital_exp2.mp4
+	5. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 632
+[21:05] Finished processing video 5
+
+[21:05] Processing video 6: kick_fast.mp4
+	6. Video Parameters:
+		Frame Width: 1920
+		Frame Height: 1080
+		FPS: 30
+		Number of Frames: 60
+[21:07] Finished processing video 6
+
+[21:07] Processing video 7: lying_down_few_people.mp4
+	7. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 60
+[21:08] Finished processing video 7
+
+[21:08] Processing video 8: lying_down_good_resolution.mp4
+	8. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 90
+[21:09] Finished processing video 8
+
+[21:09] Processing video 9: lying_down_proximity.mp4
+	9. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 120
+[21:12] Finished processing video 9
+
+[21:12] Processing video 10: multiple_people.mp4
+	10. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 150
+[21:14] Finished processing video 10
+
+[21:14] Processing video 11: people_walking_in_line.mp4
+	11. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 120

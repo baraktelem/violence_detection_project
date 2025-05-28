@@ -12,7 +12,7 @@ hospital_2 = r"\hospital_2_jpg.jpg"
 import cv2
 import numpy as np
 
-img_path = r"c:\Users\barak\OneDrive - Technion\Documents\GitHub\violence_detection_project\face_detection\input\images\hospital_2_jpg.jpg"
+img_path = r"c:\Users\barak\OneDrive - Technion\Documents\GitHub\violence_detection_project\face_detection\input\images\hospital_2_png.png"
 img = cv2.imread(img_path)
 img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)  # Convert to RGB for matplotlib
 
