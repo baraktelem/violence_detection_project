@@ -18,7 +18,7 @@ RETINAFACE_CONFIDENCE_THRESHOLD = 0.5  # confidence threshold for face detection
 
 # Skeleton parameters
 ENABLE_SKELETON = True  # whether to use skeleton for face detection
-SKELETON_MIN_DETECTION_CONFIDENCE = 0.5  # minimum confidence for detection
+SKELETON_MIN_DETECTION_CONFIDENCE = 0.8  # minimum confidence for detection
 SKELETON_MIN_TRACKING_CONFIDENCE = 0.5   # minimum confidence for tracking
 DRAW_ENTIRE_SKELETON = True  # whether to draw the entire skeleton or just face landmarks
 
@@ -296,7 +296,11 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
 def main():
     # Set up directories
     input_dir = os.path.join(os.path.dirname(__file__), 'input', 'videos')
-    output_dir = os.path.join(os.path.dirname(__file__), 'output')
+    base_output_dir = os.path.join(os.path.dirname(__file__), 'output')
+    
+    # Create date-based output directory
+    current_date = datetime.datetime.now().strftime("%d_%m_%Y")
+    output_dir = os.path.join(base_output_dir, current_date)
     os.makedirs(output_dir, exist_ok=True)
 
     # Set up logging
