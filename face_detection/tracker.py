@@ -13,6 +13,7 @@ class Tracker:
         self.frame_counter = 0  # Frame counter to track how many frames the tracker has been active
         self.bbox = None  # Bounding box (to be set during initialization)
         self.NUM_OF_FRAMES_TO_TRACK = frames_to_track
+        self.ssd = 1.0  # Last SSD (Sum of Squared Differences) value for tracking confidence
         if bbox_color is not None:
             self.bbox_color = bbox_color
         else:
@@ -20,7 +21,7 @@ class Tracker:
         self.detection_source = None
         self.template = None  # Store the initial template for comparison
 
-    def initialize_tracker(self, frame, prediction):
+    def initialize_tracker(self, frame, prediction) -> 'Tracker':
         """
         Initializes the tracker with the first frame and bounding box.
         This method will also reset the frame counter.
@@ -49,20 +50,26 @@ class Tracker:
         self.template = frame[y:y+h, x:x+w].copy()
         return self  # Returning self allows method chaining
 
-    def calculate_tracking_confidence(self, frame):
+    def calc_tracking_ssd(self, frame):
         """
-        Calculate tracking confidence score using template matching
-        Returns a score between 0 and 1, where 1 is perfect match
+        Calculate tracking confidence score using template matching with TM_SQDIFF_NORMED
+        Returns a score between 0 and 1, where 1 is perfect match.
+        Note: TM_SQDIFF_NORMED returns 0 for perfect match, so we invert the score.
         """
+        error_ret_val = -1, None  # Default return value in case of errors
+
         if self.template is None or self.bbox is None:
-            return 0.0
+            return error_ret_val
 
         # Get current region
         x, y, w, h = map(int, self.bbox)
         if x < 0 or y < 0 or x+w >= frame.shape[1] or y+h >= frame.shape[0]:
-            return 0.0  # Out of bounds
+            return error_ret_val # Out of bounds
 
-        current_region = frame[y:y+h, x:x+w]        # Resize regions to the minimum dimensions
+        current_region = frame[y:y+h, x:x+w]
+        
+        tracker_template = self.template
+        # Resize regions to the minimum dimensions
         if current_region.shape != self.template.shape:
             try:
                 # Get minimum height and width
@@ -73,22 +80,26 @@ class Tracker:
                 current_region = cv2.resize(current_region, (min_width, min_height))
                 self.template = cv2.resize(self.template, (min_width, min_height))
             except cv2.error:
-                return 0.0
+                return error_ret_val  # Return error if resizing fails
 
-        # Calculate normalized cross-correlation coefficient
+        # Calculate normalized squared difference
         try:
-            result = cv2.matchTemplate(current_region, self.template, cv2.TM_CCOEFF_NORMED)
+            # Use cv2.matchTemplate with TM_SQDIFF_NORMED for better performance
+            result = cv2.matchTemplate(current_region, self.template, cv2.TM_SQDIFF_NORMED)
             confidence = float(result[0][0])
-            # Convert from [-1, 1] to [0, 1] range
-            confidence = (confidence + 1) / 2
+            # Convert from [0, 1] range to [1, 0] range (invert since SQDIFF gives 0 for perfect match)
+            confidence = 1.0 - confidence
         except cv2.error:
-            confidence = 0.0
+            return error_ret_val  # Return error if template matching fails
 
-        # Update template with current region for next comparison if confidence is high
-        if confidence > 0.7:
-            self.template = current_region.copy()
-
-        return confidence
+        # # Update template with current region for next comparison if confidence is high
+        # if confidence < self.CONFIDENCE_THRESHOLD:
+        #     self.destroy_tracker()  # Destroy tracker if confidence is too low
+        #     return -1
+        
+        # self.template = current_region.copy()
+        self.ssd = confidence
+        return confidence, current_region
 
     def update_tracker(self, frame, advance_counter=True):
         """
@@ -111,12 +122,16 @@ class Tracker:
 
         # Update bbox and calculate confidence
         self.bbox = new_bbox
-        confidence = self.calculate_tracking_confidence(frame)
+        confidence, region = self.calc_tracking_ssd(frame)
 
         # Return False if confidence is too low
         if confidence < self.CONFIDENCE_THRESHOLD:
             self.destroy_tracker()
             return False, None
+        
+        elif region is not None:
+            # Update the template with the current region for next comparison
+            self.template = region.copy()
 
         return True, new_bbox  # Return updated bounding box if tracking is successful
 
@@ -128,7 +143,12 @@ class Tracker:
         self.tracker = None  # Set the tracker reference to None
 
     def check_bbox_overlap(self, prediction):
-        """Calculate IoU between current tracker bbox and new detection"""
+        """Calculate overlap between current tracker bbox and new detection.
+        Returns the maximum of:
+        1. IoU (Intersection over Union)
+        2. Containment ratio (Intersection over area of smaller box)
+        This ensures we detect both partial overlaps and containment cases.
+        """
         if isinstance(prediction, dict):
             x1, y1, x2, y2 = prediction['bbox']
             pred_bbox = (x1, y1, x2 - x1, y2 - y1)
@@ -152,12 +172,17 @@ class Tracker:
         # Calculate intersection area
         intersection_area = (inter_right - inter_left) * (inter_bottom - inter_top)
 
-        # Calculate union area
+        # Calculate areas
         track_area = w_track * h_track
         pred_area = w_pred * h_pred
+        
+        # Calculate containment ratio (intersection over area of smaller box)
+        smaller_area = min(track_area, pred_area)
+        containment_ratio = intersection_area / smaller_area if smaller_area > 0 else 0.0
+        
+        # Calculate traditional IoU
         union_area = track_area + pred_area - intersection_area
-
-        # Calculate IoU (Intersection over Union)
         iou = intersection_area / union_area if union_area > 0 else 0.0
 
-        return iou
+        # Return the maximum of IoU and containment ratio
+        return max(iou, containment_ratio)

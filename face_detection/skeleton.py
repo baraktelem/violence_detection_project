@@ -7,6 +7,14 @@ import mediapipe as mp  # different compomemts in media pipe are often referred 
 mp_drawing = mp.solutions.drawing_utils # drawing options for skeleton
 mp_pose = mp.solutions.pose # pose estimation module in media pipe
 
+# Multi people detection
+from mediapipe.tasks import python
+from mediapipe.tasks.python import vision
+# import mediapipe as mp
+import os
+POSE_TASK_PATH = os.path.join(os.path.dirname(__file__), "skeleton", "models", "pose_landmarker_full.task")
+pose_landmarker = None  # Global model instance
+
 def detect_skeleton_poses(frame, min_detection_confidence=0.5, min_tracking_confidence=0.5):
     """
     Detects and processes the skeleton on the given frame using MediaPipe Pose.
@@ -20,7 +28,10 @@ def detect_skeleton_poses(frame, min_detection_confidence=0.5, min_tracking_conf
         The results of the pose detection for further processing.
     """
     # Initialize MediaPipe Pose
-    with mp_pose.Pose(min_detection_confidence=min_detection_confidence, min_tracking_confidence=min_tracking_confidence) as pose:
+    with mp_pose.Pose(
+        min_detection_confidence=min_detection_confidence,
+        min_tracking_confidence=min_tracking_confidence
+    ) as pose:
         # Convert the frame to RGB for mediapipe
         image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image.flags.writeable = False  # Make the image writeable for MediaPipe
@@ -29,14 +40,9 @@ def detect_skeleton_poses(frame, min_detection_confidence=0.5, min_tracking_conf
         results = pose.process(image)
 
         # Recolor image back to BGR for OpenCV
-        image.flags.writeable = True  # Make the image writeable again
+        image.flags.writeable = True
         image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
 
-        # Render detections on the image
-        # if results.pose_landmarks:
-        #     mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
-
-    # return image  # Return the frame with the skeleton drawn on it
     return results  # Return the results for further processing if needed
 
 def draw_skeleton_landmarks(frame, results):
@@ -120,4 +126,96 @@ def blur_detection(frame, skeleton_results, padding=30):
     # cv2.imshow('Skeleton Detection Progress', frame)
     # cv2.waitKey(1)  # Wait for 1ms to update the display
     
+    return frame
+
+
+def initialize_pose_landmarker(num_poses=5):
+    global pose_landmarker
+
+    if pose_landmarker is not None:
+        return pose_landmarker
+
+    # Load the .task model
+    base_options = python.BaseOptions(model_asset_path=POSE_TASK_PATH)
+    options = vision.PoseLandmarkerOptions(
+        base_options=base_options,
+        running_mode=vision.RunningMode.IMAGE,
+        num_poses=num_poses,
+        min_pose_detection_confidence=0.5,
+        min_pose_presence_confidence=0.5,
+        min_tracking_confidence=0.5
+    )
+    pose_landmarker = vision.PoseLandmarker.create_from_options(options)
+    return pose_landmarker
+
+
+# Multi people detection
+def detect_multi_skeleton_poses(frame, num_poses=2):
+    """
+    Detects multiple people using MediaPipe PoseLandmarker (new API with .task model).
+
+    Parameters:
+        frame (np.ndarray): The input image in BGR format.
+        num_poses (int): Maximum number of people to detect.
+
+    Returns:
+        List of pose landmarks (one list per detected person), or empty list.  """      
+    # Convert BGR to RGB since MediaPipe expects RGB
+    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    # Create MediaPipe Image from RGB frame
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+
+    # Get the pose detector
+    landmarker = initialize_pose_landmarker(num_poses=num_poses)
+
+    # Run the detection
+    result = landmarker.detect(mp_image)
+
+    return result.pose_landmarks  # List of NormalizedLandmarkList objects
+
+def draw_multi_skeleton_landmarks(frame, landmarks_list):
+    """
+    Draws skeletons for multiple people using landmarks from the new Tasks API.
+
+    Parameters:
+        frame (np.ndarray): Input image (BGR).
+        landmarks_list (List[NormalizedLandmarkList]): Pose landmarks for all detected people.
+
+    Returns:
+        np.ndarray: Image with landmarks drawn.
+    """
+    face_drawing_spec = mp_drawing.DrawingSpec(color=(0, 255, 0), thickness=2, circle_radius=2)
+    body_drawing_spec = mp_drawing.DrawingSpec(color=(0, 0, 255), thickness=2, circle_radius=1)
+    connection_drawing_spec = mp_drawing.DrawingSpec(color=(0, 255, 0), thickness=1)
+
+    height, width = frame.shape[:2]
+
+    for landmarks in landmarks_list:
+        # Convert landmarks to list if it's not already
+        landmark_points = landmarks if isinstance(landmarks, list) else [landmarks]
+        
+        # Draw connections between landmarks
+        for connection in mp_pose.POSE_CONNECTIONS:
+            start_idx = connection[0]
+            end_idx = connection[1]
+
+            if start_idx < len(landmark_points) and end_idx < len(landmark_points):
+                start_point = landmarks[start_idx]
+                end_point = landmarks[end_idx]
+                
+                start_x = int(start_point.x * width)
+                start_y = int(start_point.y * height)
+                end_x = int(end_point.x * width)
+                end_y = int(end_point.y * height)
+                
+                cv2.line(frame, (start_x, start_y), (end_x, end_y), 
+                        connection_drawing_spec.color, connection_drawing_spec.thickness)
+
+        # Draw landmarks
+        for idx, landmark in enumerate(landmarks):
+            spec = face_drawing_spec if idx <= 10 else body_drawing_spec
+            x = int(landmark.x * width)
+            y = int(landmark.y * height)
+            cv2.circle(frame, (x, y), spec.circle_radius, spec.color, spec.thickness)
+
     return frame
