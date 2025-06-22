@@ -24,3 +24,19 @@ Skeleton detects every 1 frames with min detection: 0.8, and min tracking confid
 		Frame Height: 360
 		FPS: 30
 		Number of Frames: 150
+[11:21] Finished processing video 3
+
+[11:21] Processing video 4: hospital_exp.mp4
+	4. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 1048
+[11:32] Finished processing video 4
+
+[11:32] Processing video 5: hospital_exp2.mp4
+	5. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 632

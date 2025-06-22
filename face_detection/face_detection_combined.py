@@ -21,7 +21,7 @@ RETINAFACE_CONFIDENCE_THRESHOLD = 0.5  # confidence threshold for face detection
 # Skeleton parameters
 ENABLE_SKELETON = True  # whether to use skeleton for face detection
 SKELETON_MIN_DETECTION_CONFIDENCE = 0.8  # minimum confidence for detection
-SKELETON_MIN_TRACKING_CONFIDENCE = 0.5   # minimum confidence for tracking
+SKELETON_MIN_TRACKING_CONFIDENCE = 0.8   # minimum confidence for tracking
 DRAW_ENTIRE_SKELETON = True  # whether to draw the entire skeleton or just face landmarks
 MAX_PEOPLE_IN_FRAME = 5  # maximum number of people to track in a single frame
 
@@ -112,61 +112,61 @@ def detect_faces_skeleton_recursively(frame):
     
     return detections
 
-def detect_faces_skeleton(frame):
-    """Detect faces using skeleton module with multi-pose detection"""
-    detections = []
+# def detect_faces_skeleton(frame):
+#     """Detect faces using skeleton module with multi-pose detection"""
+#     detections = []
     
-    # Get skeleton detections with maximum number of people specified
-    skeleton_results = skeleton.detect_skeleton_poses(
-        frame,
-        min_detection_confidence=SKELETON_MIN_DETECTION_CONFIDENCE,
-        min_tracking_confidence=SKELETON_MIN_TRACKING_CONFIDENCE,
-        # num_poses=MAX_PEOPLE_IN_FRAME
-    )
-      # If no poses detected, return empty list
-    if not (skeleton_results and skeleton_results.pose_landmarks):
-        return detections
+#     # Get skeleton detections with maximum number of people specified
+#     skeleton_results = skeleton.detect_skeleton_poses(
+#         frame,
+#         min_detection_confidence=SKELETON_MIN_DETECTION_CONFIDENCE,
+#         min_tracking_confidence=SKELETON_MIN_TRACKING_CONFIDENCE,
+#         # num_poses=MAX_PEOPLE_IN_FRAME
+#     )
+#       # If no poses detected, return empty list
+#     if not (skeleton_results and skeleton_results.pose_landmarks):
+#         return detections
     
-    # Process the detected pose
-    landmarks = skeleton_results.pose_landmarks.landmark
+#     # Process the detected pose
+#     landmarks = skeleton_results.pose_landmarks.landmark
     
-    # Get face landmarks for tracking
-    face_points = [
-        landmarks[0],   # nose
-        landmarks[7],   # left eye
-        landmarks[8],   # right eye
-        landmarks[3],   # left ear
-        landmarks[6]    # right ear
-    ]
+#     # Get face landmarks for tracking
+#     face_points = [
+#         landmarks[0],   # nose
+#         landmarks[7],   # left eye
+#         landmarks[8],   # right eye
+#         landmarks[3],   # left ear
+#         landmarks[6]    # right ear
+#     ]
     
-    # Convert normalized coordinates to pixel coordinates for face bbox
-    height, width = frame.shape[:2]
-    face_x_coords = [int(point.x * width) for point in face_points]
-    face_y_coords = [int(point.y * height) for point in face_points]
-      # Create face detection bounding box
-    face_x1, face_y1 = min(face_x_coords), min(face_y_coords)
-    face_x2, face_y2 = max(face_x_coords), max(face_y_coords)
+#     # Convert normalized coordinates to pixel coordinates for face bbox
+#     height, width = frame.shape[:2]
+#     face_x_coords = [int(point.x * width) for point in face_points]
+#     face_y_coords = [int(point.y * height) for point in face_points]
+#       # Create face detection bounding box
+#     face_x1, face_y1 = min(face_x_coords), min(face_y_coords)
+#     face_x2, face_y2 = max(face_x_coords), max(face_y_coords)
     
-    # Add padding to face bbox
-    padding = 40
-    face_x1 = max(0, face_x1 - padding)
-    face_y1 = max(0, face_y1 - padding)
-    face_x2 = min(width, face_x2 + padding)
-    face_y2 = min(height, face_y2 + padding)
+#     # Add padding to face bbox
+#     padding = 40
+#     face_x1 = max(0, face_x1 - padding)
+#     face_y1 = max(0, face_y1 - padding)
+#     face_x2 = min(width, face_x2 + padding)
+#     face_y2 = min(height, face_y2 + padding)
     
-    # Add detection to list (using face bbox for tracking)
-    detections.append({
-        'source': 'skeleton',
-        'confidence': 1.0,
-        'bbox': [face_x1, face_y1, face_x2, face_y2],  # Face bbox for tracking
-        'landmarks': face_points,
-        'results': skeleton_results
-    })
+#     # Add detection to list (using face bbox for tracking)
+#     detections.append({
+#         'source': 'skeleton',
+#         'confidence': 1.0,
+#         'bbox': [face_x1, face_y1, face_x2, face_y2],  # Face bbox for tracking
+#         'landmarks': face_points,
+#         'results': skeleton_results
+#     })
     
-    return detections
+#     return detections
 
 def detect_faces_skeleton_multi(frame):
-    """Detect faces using skeleton module with built-in multi-person detection"""
+    """Detect faces using skeleton module with built-in multi-person detection - new API"""
     detections = []
     
     # Get skeleton detections with maximum number of people specified
@@ -228,7 +228,7 @@ def update_trackers(frame, tracker_list):
     return active_trackers
 
 def process_detections(frame, detections, tracker_list, source, frame_buffer=None, frame_count=None):
-    """Process new detections and update trackers"""
+    """Process new detections and update trackers with backtracking support"""
     for detection in detections:
         matched = False
         
@@ -241,30 +241,45 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
                 matched = True
                 break
         
-        # If no match found with active trackers, search frame buffer
-        if not matched and frame_buffer is not None and frame_count is not None:
-            # Search for earliest frame where this appears to be a new detection
-            matched_frame, num_detections = frame_buffer.find_earliest_new_detection(
+        # If no match found and we have RetinaFace detection, try backtracking
+        if (not matched) and (source == 'retinaface') and (frame_buffer is not None):
+            earliest_frame, earliest_detection = frame_buffer.find_earliest_new_detection(
                 detection['bbox'], 
                 confidence_threshold=RETINAFACE_CONFIDENCE_THRESHOLD
             )
-            if matched_frame:
-                # Found frame where this face first appeared as a new detection
-                detection['source'] = f"{source} (first appeared in frame {matched_frame.frame_number}, total faces: {num_detections})"
-                color = RETINAFACE_COLOR if source == 'retinaface' else SKELETON_COLOR
+            
+            if earliest_frame and earliest_detection:
+                # Create new tracker starting from the earliest frame
+                color = RETINAFACE_COLOR
                 new_tracker = Tracker(bbox_color=color)
-                new_tracker.initialize_tracker(frame, detection)
+                new_tracker.initialize_tracker(earliest_frame.frame, earliest_detection)
+                
+                # Update tracker through all frames from earliest to current
+                intermediate_frames = frame_buffer.get_frames_between(
+                    earliest_frame.frame_number, 
+                    frame_count
+                )
+                
+                # Update tracker through intermediate frames
+                for intermediate_frame in intermediate_frames[1:]:  # Skip the first frame (earliest)
+                    is_active, bbox = new_tracker.update_tracker(intermediate_frame.frame, advance_counter=True)
+                    if not is_active:
+                        break
+                
                 tracker_list.append(new_tracker)
                 matched = True
                 
-        # If still no match, create new tracker
+                # Mark this detection as backtracked
+                detection['source'] = f"{source} (backtracked from frame {earliest_frame.frame_number})"
+                
+        # If still no match, create new tracker normally
         if not matched:
             color = RETINAFACE_COLOR if source == 'retinaface' else SKELETON_COLOR
             new_tracker = Tracker(bbox_color=color)
             new_tracker.initialize_tracker(frame, detection)
             tracker_list.append(new_tracker)
 
-def draw_results(frame, detections_retinaface, detections_skeleton, tracker_list):
+def draw_results(frame, detections_retinaface, detections_skeleton, active_trackers):
     """Draw all detections and trackers on frame"""
     annotated_frame = frame.copy()
     
@@ -273,7 +288,9 @@ def draw_results(frame, detections_retinaface, detections_skeleton, tracker_list
         x1, y1, x2, y2 = map(int, det['bbox'])
         cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), RETINAFACE_COLOR, 2)
         cv2.putText(annotated_frame, f"RF: {det['confidence']:.2f}", (x1, y1-10),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, RETINAFACE_COLOR, 2)    # Draw Skeleton detections
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, RETINAFACE_COLOR, 2)
+    
+    # Draw Skeleton detections
     for det in detections_skeleton:
         # Draw the face bounding box
         x1, y1, x2, y2 = map(int, det['bbox'])
@@ -291,11 +308,24 @@ def draw_results(frame, detections_retinaface, detections_skeleton, tracker_list
                 skeleton.draw_skeleton_landmarks(annotated_frame, det['results'])
     
     # Draw tracker boxes
-    for tracker in tracker_list:
-        if tracker.bbox:
-            x, y, w, h = map(int, tracker.bbox)
-            color = TRACKER_COLOR  # Use a fixed color for trackers
-            tracker_text = f"Track ({tracker.detection_source}) SSD: {tracker.ssd:.2f}"
+    for tracker in active_trackers:
+        # Handle both Tracker objects and snapshot dictionaries
+        if isinstance(tracker, dict):
+            bbox = tracker.get('bbox')
+            detection_source = tracker.get('detection_source', 'unknown')
+            ssd = tracker.get('ssd', 0.0)
+        else:
+            bbox = tracker.bbox
+            detection_source = tracker.detection_source
+            ssd = tracker.ssd
+        
+        if bbox:
+            if isinstance(bbox, tuple):
+                x, y, w, h = map(int, bbox)
+            else:
+                x, y, w, h = map(int, bbox[:4])
+            color = TRACKER_COLOR
+            tracker_text = f"Track ({detection_source}) SSD: {ssd:.2f}"
             cv2.rectangle(annotated_frame, (x, y), (x+w, y+h), color, 2)
             cv2.putText(annotated_frame, tracker_text, (x, y-10),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
@@ -353,11 +383,11 @@ def set_retinaface_frequncy_secs(fps: int) -> int:
     return max(1, retinaface_freq_secs)  # Ensure at least every frame
 
 def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_file: str) -> int:
-    """Process a single video file"""
+    """Process a single video file with corrected frame buffer management"""
     # Initialize video capture and writer
     video_init = initialize_video(video_file, i, input_dir, output_dir, log_file)
     if video_init is None:
-        return
+        return 0
         
     cap, out, frame_width, frame_height, fps, total_frames = video_init
     
@@ -378,41 +408,35 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
             break
 
         frame_count += 1
-        all_detections = []  # Store all detections for this frame
+        current_frame_detections = []
 
         # Process RetinaFace detections
+        detections_retinaface = []
         if ENABLE_RETINAFACE and (frame_count <= 5 or frames_since_last_retinaface >= retinaface_freq_secs):
             detections_retinaface = detect_faces_retinaface(frame)
             if detections_retinaface:
                 process_detections(frame, detections_retinaface, tracker_list, 'retinaface', frame_buffer, frame_count)
-                all_detections.extend(detections_retinaface)
+                current_frame_detections.extend(detections_retinaface)
             frames_since_last_retinaface = 0
 
         # Process Skeleton detections
+        detections_skeleton = []
         if ENABLE_SKELETON and (frame_count <= 5 or frames_since_last_skeleton >= SKELETON_DETECTION_FREQUENCY_FRAMES):
-            detections_skeleton = detect_faces_skeleton(frame)
+            detections_skeleton = detect_faces_skeleton_recursively(frame)
             if detections_skeleton:
                 process_detections(frame, detections_skeleton, tracker_list, 'skeleton', frame_buffer, frame_count)
-                all_detections.extend(detections_skeleton)
+                current_frame_detections.extend(detections_skeleton)
             frames_since_last_skeleton = 0
 
         # Update trackers
         tracker_list = update_trackers(frame, tracker_list)
 
-        # Add frame to buffer with all current detections
-        buffer_full = frame_buffer.add_frame(frame, frame_count, all_detections)
-
-        # Check for backtracking if we found any detections
-        if all_detections:
-            backtrack_frame = frame_buffer.process_detection(-1, True)
-            if backtrack_frame is not None:
-                # Reset detection intervals
-                frames_since_last_retinaface = 0
-                frames_since_last_skeleton = 0
-                # Remove frames after the backtrack point
-                while len(frame_buffer.buffer) > backtrack_frame + 1:
-                    frame_buffer.pop_frame()
-                continue
+        # Add frame to buffer
+        buffer_full = frame_buffer.add_frame(frame, frame_count)
+        
+        # Update frame buffer with current detections and trackers
+        frame_buffer.update_frame_detections(frame_count, current_frame_detections)
+        frame_buffer.update_frame_trackers(frame_count, tracker_list)
 
         # Increment detection intervals
         frames_since_last_retinaface += 1
@@ -422,24 +446,24 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
         if buffer_full:
             oldest_frame = frame_buffer.pop_frame()
             if oldest_frame:
-                # Get detections stored with this frame
-                frame_retinaface = [d for d in oldest_frame.active_detections if d['source'] == 'retinaface']
-                frame_skeleton = [d for d in oldest_frame.active_detections if d['source'] in ('skeleton', 'skeleton_multi')]
+                # Get detections and trackers that were active for this specific frame
+                frame_retinaface = [d for d in oldest_frame.frame_detections if d['source'].startswith('retinaface')]
+                frame_skeleton = [d for d in oldest_frame.frame_detections if d['source'].startswith('skeleton')]
                 
                 # Draw results and write frame
-                annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, tracker_list)
+                annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers)
                 out.write(annotated_frame)
 
     # Process remaining frames in buffer
     while len(frame_buffer.buffer) > 0:
         oldest_frame = frame_buffer.pop_frame()
         if oldest_frame:
-            # Get detections stored with this frame
-            frame_retinaface = [d for d in oldest_frame.active_detections if d['source'] == 'retinaface']
-            frame_skeleton = [d for d in oldest_frame.active_detections if d['source'] in ('skeleton', 'skeleton_multi')]
+            # Get detections and trackers that were active for this specific frame
+            frame_retinaface = [d for d in oldest_frame.frame_detections if d['source'].startswith('retinaface')]
+            frame_skeleton = [d for d in oldest_frame.frame_detections if d['source'].startswith('skeleton')]
             
             # Draw results and write frame
-            annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, tracker_list)
+            annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers)
             out.write(annotated_frame)
 
     # Release resources
