@@ -10,7 +10,7 @@ import skeleton
 from frame_buffer import FrameBuffer
 
 # Detection frequency parameters
-RETINAFACE_DETECTION_FREQUENCY_SECS = 1     # detect faces using RetinaFace every X frames
+RETINAFACE_DETECTION_FREQUENCY_SECS = 0.5     # detect faces using RetinaFace every X frames
 SKELETON_DETECTION_FREQUENCY_FRAMES = 1     # detect faces using skeleton every Y frames
 
 
@@ -29,7 +29,7 @@ MAX_PEOPLE_IN_FRAME = 5  # maximum number of people to track in a single frame
 CREATE_NEW_TRACKER_THRESHOLD = 0.2  # If IoU with any existing tracker is above this, no new tracker is created
 
 # Frame buffer parameters
-FRAME_BUFFER_SIZE_SECONDS = RETINAFACE_DETECTION_FREQUENCY_SECS  # Size of frame buffer in seconds
+FRAME_BUFFER_SIZE_SECONDS = RETINAFACE_DETECTION_FREQUENCY_SECS * 2  # Size of frame buffer in seconds
 
 # Drawing parameters
 RETINAFACE_COLOR = (0, 255, 0)    # Green for RetinaFace detections
@@ -47,6 +47,18 @@ def detect_faces_retinaface(frame):
     for face_key in faces.keys():
         face = faces[face_key]
         bbox = face['facial_area']  # [x1, y1, x2, y2]
+        
+        # Add padding to face bbox
+        height, width = frame.shape[:2]
+        bbox_x = [bbox[0], bbox[2]]
+        bbox_y = [bbox[1], bbox[3]]
+        padding_x = (max(bbox_x) - min(bbox_x)) * 0.25
+        padding_y = (max(bbox_y) - min(bbox_y)) * 0.25
+        bbox[0] = max(0, bbox[0] - padding_x)
+        bbox[1] = max(0, bbox[1] - padding_y)
+        bbox[2] = min(width, bbox[2] + padding_x)
+        bbox[3] = min(height, bbox[3] + padding_y)
+
         detections.append({
             'source': 'retinaface',
             'confidence': face.get('score', 0.0),
@@ -92,11 +104,12 @@ def detect_faces_skeleton_recursively(frame):
         face_x2, face_y2 = max(face_x_coords), max(face_y_coords)
         
         # Add padding to face bbox
-        padding = 40
-        face_x1 = max(0, face_x1 - padding)
-        face_y1 = max(0, face_y1 - padding)
-        face_x2 = min(width, face_x2 + padding)
-        face_y2 = min(height, face_y2 + padding)
+        padding_x = (face_x2 - face_x1) * 0.5
+        padding_y = (face_y2 - face_y1) * 0.5
+        face_x1 = max(0, face_x1 - padding_x)
+        face_y1 = max(0, face_y1 - padding_y)
+        face_x2 = min(width, face_x2 + padding_x)
+        face_y2 = min(height, face_y2 + padding_y)
         
         # Add detection to list (using face bbox for tracking)
         detections.append({
@@ -227,6 +240,36 @@ def update_trackers(frame, tracker_list):
             active_trackers.append(tracker)
     return active_trackers
 
+def handle_retinaface_backtracking(detection, frame, frame_buffer, frame_count, tracker_list):
+    """Attempt to create a tracker by back-tracking through the frame buffer.
+    Returns True if a new tracker was created and appended to tracker_list, otherwise False."""
+    earliest_frame, earliest_detection = frame_buffer.find_earliest_new_detection(
+        detection['bbox'],
+        frame_count,
+        confidence_threshold=RETINAFACE_CONFIDENCE_THRESHOLD
+    )
+    if not (earliest_frame and earliest_detection):
+        return False
+
+    # Create new tracker starting from the earliest frame
+    new_tracker = Tracker(bbox_color=RETINAFACE_COLOR)
+    new_tracker.initialize_tracker(earliest_frame.frame, earliest_detection)
+
+    # Update tracker through all frames from earliest to current
+    intermediate_frames = frame_buffer.get_frames_between(
+        earliest_frame.frame_number,
+        frame_count
+    )
+    for intermediate_frame in intermediate_frames[1:]:  # skip earliest frame itself
+        is_active, _ = new_tracker.update_tracker(intermediate_frame.frame, advance_counter=True)
+        if not is_active:
+            return False  # back-tracking failed, do not append
+
+    tracker_list.append(new_tracker)
+    # Annotate original detection for display/logging purposes
+    detection['source'] = f"retinaface (backtracked from frame {earliest_frame.frame_number})"
+    return True
+
 def process_detections(frame, detections, tracker_list, source, frame_buffer=None, frame_count=None):
     """Process new detections and update trackers with backtracking support"""
     for detection in detections:
@@ -243,35 +286,14 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
         
         # If no match found and we have RetinaFace detection, try backtracking
         if (not matched) and (source == 'retinaface') and (frame_buffer is not None):
-            earliest_frame, earliest_detection = frame_buffer.find_earliest_new_detection(
-                detection['bbox'], 
-                confidence_threshold=RETINAFACE_CONFIDENCE_THRESHOLD
+            matched = handle_retinaface_backtracking(
+                detection,
+                frame,
+                frame_buffer,
+                frame_count,
+                tracker_list
             )
-            
-            if earliest_frame and earliest_detection:
-                # Create new tracker starting from the earliest frame
-                color = RETINAFACE_COLOR
-                new_tracker = Tracker(bbox_color=color)
-                new_tracker.initialize_tracker(earliest_frame.frame, earliest_detection)
-                
-                # Update tracker through all frames from earliest to current
-                intermediate_frames = frame_buffer.get_frames_between(
-                    earliest_frame.frame_number, 
-                    frame_count
-                )
-                
-                # Update tracker through intermediate frames
-                for intermediate_frame in intermediate_frames[1:]:  # Skip the first frame (earliest)
-                    is_active, bbox = new_tracker.update_tracker(intermediate_frame.frame, advance_counter=True)
-                    if not is_active:
-                        break
-                
-                tracker_list.append(new_tracker)
-                matched = True
-                
-                # Mark this detection as backtracked
-                detection['source'] = f"{source} (backtracked from frame {earliest_frame.frame_number})"
-                
+        
         # If still no match, create new tracker normally
         if not matched:
             color = RETINAFACE_COLOR if source == 'retinaface' else SKELETON_COLOR
@@ -325,7 +347,7 @@ def draw_results(frame, detections_retinaface, detections_skeleton, active_track
             else:
                 x, y, w, h = map(int, bbox[:4])
             color = TRACKER_COLOR
-            tracker_text = f"Track ({detection_source}) SSD: {ssd:.2f}"
+            tracker_text = f"Track ({detection_source}) {ssd:.2f}"
             cv2.rectangle(annotated_frame, (x, y), (x+w, y+h), color, 2)
             cv2.putText(annotated_frame, tracker_text, (x, y-10),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
@@ -519,7 +541,7 @@ def main():
             f"\n[{datetime.datetime.now().strftime('%H:%M')}] Finished processing all videos!\n"
             f"Total frames processed: {total_frames_processed}\n"
             f"Total processing time: {processing_time}\n"
-            f"Average of {total_frames_processed / processing_time_secs:.2f} frames per second\n"
+            f"Average of {processing_time_secs / total_frames_processed:.2f} seconds for a frame\n"
             f"Output videos saved to: {output_dir}\n")
 
 if __name__ == "__main__":

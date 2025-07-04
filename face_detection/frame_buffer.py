@@ -2,6 +2,7 @@ from collections import deque
 import cv2
 import numpy as np
 from retinaface import RetinaFace
+from tracker import Tracker
 
 class BufferedFrame:
     """Class to store frame data with frame numbers and detection info"""
@@ -16,7 +17,8 @@ class BufferedFrame:
 class FrameBuffer:
     def __init__(self, buffer_size_seconds_times_fps: int):
         """Initialize frame buffer"""
-        self.buffer_size = buffer_size_seconds_times_fps
+        # Ensure the size is an integer; round **up** so we never under-allocate
+        self.buffer_size = int(np.ceil(buffer_size_seconds_times_fps))
         self.buffer = deque(maxlen=self.buffer_size)
         self.retinaface_confidence_threshold = 0.5
 
@@ -55,91 +57,111 @@ class FrameBuffer:
         # Calculate IoU
         return inter_area / union_area if union_area > 0 else 0.0
 
-    def find_earliest_new_detection(self, new_detection_bbox, confidence_threshold=0.5):
+    def find_earliest_new_detection(self, new_detection_bbox, start_frame_number, confidence_threshold=0.5):
         """
-        Binary search to find the earliest frame where this detection can be found.
-        
+        Binary search for the earliest frame with a matching detection, using tracker-predicted bboxes for IoU.
         Args:
             new_detection_bbox: [x1,y1,x2,y2] of the new detection
+            start_frame_number: frame number where detection occurred
             confidence_threshold: RetinaFace confidence threshold for detection
-            
         Returns:
             tuple: (BufferedFrame, detection_info) or (None, None) if not found
         """
         if len(self.buffer) == 0:
             return None, None
-            
+        # Build trajectory from the actual detection frame
+        trajectory = self.speculate_face_trajectory(
+            new_detection_bbox,
+            start_frame_number,
+            validate_with_detector=False,
+            confidence_threshold=confidence_threshold
+        )
+        # Map frame_number -> predicted_bbox
+        traj_dict = {f_num: pred_bbox for f_num, pred_bbox, *_ in trajectory if pred_bbox is not None}
         # Binary search through the buffer
         left = 0
         right = len(self.buffer) - 1
         earliest_frame = None
         earliest_detection_info = None
-        
         while left <= right:
             mid = (left + right) // 2
             frame_to_check = self.buffer[mid]
-            
-            # Run RetinaFace detection on this frame
+            # Use predicted bbox if available, else fallback to new_detection_bbox
+            pred_bbox = traj_dict.get(frame_to_check.frame_number, new_detection_bbox)
             detection_found, detection_info = self._detect_face_in_frame(
-                frame_to_check.frame, 
-                new_detection_bbox, 
+                frame_to_check.frame,
+                pred_bbox,
                 confidence_threshold
             )
-            
             if detection_found:
-                # Face found in this frame, search for earlier occurrence
                 earliest_frame = frame_to_check
                 earliest_detection_info = detection_info
-                right = mid - 1  # Look for earlier frames
+                right = mid - 1  # Look for earlier detections
             else:
-                # Face not found, search in later frames
-                left = mid + 1
-                
+                left = mid + 1  # Look in later frames
         return earliest_frame, earliest_detection_info
+
+    def find_earliest_new_detection_serial(self, new_detection_bbox, start_frame_number, confidence_threshold=0.5):
+        """
+        Serially search from earliest to latest for the first frame where this detection can be found, using tracker-predicted bboxes for IoU.
+        Args:
+            new_detection_bbox: [x1,y1,x2,y2] of the new detection
+            start_frame_number: frame number where detection occurred
+            confidence_threshold: RetinaFace confidence threshold for detection
+        Returns:
+            tuple: (BufferedFrame, detection_info) or (None, None) if not found
+        """
+        if len(self.buffer) == 0:
+            return None, None
+        # Build trajectory from the actual detection frame
+        trajectory = self.speculate_face_trajectory(
+            new_detection_bbox,
+            start_frame_number,
+            validate_with_detector=False,
+            confidence_threshold=confidence_threshold
+        )
+        traj_dict = {f_num: pred_bbox for f_num, pred_bbox, *_ in trajectory if pred_bbox is not None}
+        # Scan from earliest to latest
+        for frame_to_check in self.buffer:
+            pred_bbox = traj_dict.get(frame_to_check.frame_number, new_detection_bbox)
+            detection_found, detection_info = self._detect_face_in_frame(
+                frame_to_check.frame,
+                pred_bbox,
+                confidence_threshold
+            )
+            if detection_found:
+                return frame_to_check, detection_info
+        return None, None
 
     def _detect_face_in_frame(self, frame, target_bbox, confidence_threshold):
         """
         Check if a face similar to target_bbox exists in the given frame.
-        
         Args:
-            frame: Frame to search in
-            target_bbox: [x1,y1,x2,y2] of the target detection
+            frame: Frame to search in (np.ndarray)
+            target_bbox: [x1,y1,x2,y2] of the target detection (can be tracker-predicted)
             confidence_threshold: Minimum confidence for RetinaFace detection
-            
         Returns:
             tuple: (bool, dict) - (detection_found, detection_info)
         """
         try:
-            # Run RetinaFace on this frame
             faces = RetinaFace.detect_faces(frame, threshold=confidence_threshold)
-            
             if faces is None:
                 return False, None
-                
-            # Check each detected face
-            for face_key in faces.keys():
-                face = faces[face_key]
-                detected_bbox = face['facial_area']  # [x1, y1, x2, y2]
-                
-                # Calculate IoU with target bbox
+            for face in faces.values():
+                detected_bbox = face['facial_area']
                 iou = self.calculate_iou(target_bbox, detected_bbox)
-                
-                # If IoU is high enough, consider it a match
-                if iou > 0.3:  # Adjust this threshold as needed
+                if iou > 0.3:
                     detection_info = {
                         'source': 'retinaface_backtrack',
                         'confidence': face.get('score', 0.0),
                         'bbox': detected_bbox,
                         'landmarks': face.get('landmarks', {}),
-                        'iou_with_target': iou
+                        'iou_with_pred': iou
                     }
                     return True, detection_info
-                    
         except Exception as e:
-            # If RetinaFace fails, return False
             print(f"RetinaFace detection failed: {e}")
             return False, None
-            
         return False, None
 
     def update_frame_trackers(self, frame_number, active_trackers):
@@ -174,3 +196,42 @@ class FrameBuffer:
             if start_frame_number <= buffered_frame.frame_number <= end_frame_number:
                 frames.append(buffered_frame)
         return sorted(frames, key=lambda x: x.frame_number)
+
+    def speculate_face_trajectory(self, new_detection_bbox, start_frame_number, validate_with_detector=False, confidence_threshold=0.5):
+        """
+        Use a tracker to estimate where the face would be in previous frames.
+        Returns a list of (frame_number, predicted_bbox, ssd, is_active, detector_match, detector_info).
+        If validate_with_detector is True, also runs _detect_face_in_frame for each frame.
+        """
+        # Find the frame to start from
+        start_frame = None
+        for f in self.buffer:
+            if f.frame_number == start_frame_number:
+                start_frame = f
+                break
+        if start_frame is None:
+            return []
+
+        # Initialize tracker at the starting frame
+        detection = {'bbox': new_detection_bbox}
+        tracker = Tracker(bbox_color=(128, 128, 128))
+        tracker.initialize_tracker(start_frame.frame, detection)
+
+        # Go backward through the buffer
+        trajectory = []
+        frames_sorted = sorted([f for f in self.buffer if f.frame_number <= start_frame_number],
+                               key=lambda x: -x.frame_number)  # newest to oldest
+
+        for f in frames_sorted[1:]:  # skip the start frame itself
+            is_active, bbox = tracker.update_tracker(f.frame, advance_counter=False)
+            ssd = tracker.ssd if hasattr(tracker, 'ssd') else None
+            detector_match = None
+            detector_info = None
+            # if validate_with_detector:
+            #     detector_match, detector_info = self._detect_face_in_frame(
+            #         f.frame, new_detection_bbox, confidence_threshold)
+            trajectory.append((f.frame_number, bbox, ssd, is_active, detector_match, detector_info))
+            if not is_active:
+                break
+
+        return trajectory

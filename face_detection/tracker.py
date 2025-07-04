@@ -106,6 +106,10 @@ class Tracker:
         Updates the tracker with a new frame and returns the updated bounding box.
         If the tracker exceeds the specified number of frames to track, it stops tracking.
         """
+        # If the tracker has already been destroyed, signal inactive immediately
+        if self.tracker is None:
+            return False, None
+
         self.frame_counter = self.frame_counter + 1 if advance_counter else self.frame_counter  # Increment frame counter if specified
 
         # If the tracker has been active for more than the specified number of frames, destroy it
