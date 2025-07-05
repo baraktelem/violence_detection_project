@@ -10,7 +10,7 @@ def interactive_tracker_test():
     
     # Video path
     input_dir = os.path.join(os.path.dirname(__file__), 'input', 'videos')
-    video_path = os.path.join(input_dir, "hospital_exp.mp4")
+    video_path = os.path.join(input_dir, "01_hospital_exp.mp4")
     
     if not os.path.exists(video_path):
         print(f"Error: Video file {video_path} not found!")

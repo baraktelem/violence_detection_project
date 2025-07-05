@@ -6,7 +6,7 @@ from typing import Tuple, Optional
 class Tracker:
     NUM_OF_FRAMES_TO_TRACK = 100  # Maximum number of frames to track an object before re-detection
     OVERLAP_THRESHOLD = 0.2
-    CONFIDENCE_THRESHOLD = 0.5  # Minimum confidence to consider tracking successful
+    CONFIDENCE_THRESHOLD = 0.9  # Minimum confidence to consider tracking successful
 
     def __init__(self, bbox_color=None, frames_to_track=NUM_OF_FRAMES_TO_TRACK):
         self.tracker = cv2.TrackerCSRT_create() 
@@ -20,6 +20,9 @@ class Tracker:
             self.bbox_color = (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))  # Random color for the bounding box
         self.detection_source = None
         self.template = None  # Store the initial template for comparison
+        self._detection_intervals = self._calculate_detection_intervals()
+        self.needs_retinaface_detection = False  # Flag to indicate if RetinaFace detection is needed
+        self.waiting_for_detection = False  # Flag to indicate if tracker is waiting for detection after low confidence
 
     def initialize_tracker(self, frame, prediction) -> 'Tracker':
         """
@@ -50,6 +53,20 @@ class Tracker:
         self.template = frame[y:y+h, x:x+w].copy()
         return self  # Returning self allows method chaining
 
+    def _calculate_detection_intervals(self):
+        """Calculate the frame intervals where RetinaFace detection should be requested.
+        Returns a set of frame numbers where detection is needed.
+        For example, if NUM_OF_FRAMES_TO_TRACK = 100, returns {50, 25, 12, 6, 3, 1}
+        """
+        intervals = set()
+        current_interval = self.NUM_OF_FRAMES_TO_TRACK // 2
+        
+        while current_interval > 0:
+            intervals.add(current_interval)
+            current_interval = current_interval // 2
+            
+        return intervals
+
     def calc_tracking_ssd(self, frame):
         """
         Calculate tracking confidence score using template matching with TM_SQDIFF_NORMED
@@ -63,12 +80,20 @@ class Tracker:
 
         # Get current region
         x, y, w, h = map(int, self.bbox)
-        if x < 0 or y < 0 or x+w >= frame.shape[1] or y+h >= frame.shape[0]:
-            return error_ret_val # Out of bounds
-
-        current_region = frame[y:y+h, x:x+w]
         
-        tracker_template = self.template
+        # Clip coordinates to frame boundaries
+        x_clipped = max(0, x)
+        y_clipped = max(0, y)
+        w_clipped = min(w, frame.shape[1] - x_clipped)
+        h_clipped = min(h, frame.shape[0] - y_clipped)
+        
+        # Check if the clipped region is too small to be meaningful
+        if w_clipped <= 0 or h_clipped <= 0:
+            return error_ret_val # Region is completely out of bounds
+        
+        current_region = frame[y_clipped:y_clipped+h_clipped, x_clipped:x_clipped+w_clipped]
+        
+        tracker_template = self.template.copy()
         # Resize regions to the minimum dimensions
         if current_region.shape != self.template.shape:
             try:
@@ -78,39 +103,38 @@ class Tracker:
                 
                 # Resize both regions to minimum dimensions
                 current_region = cv2.resize(current_region, (min_width, min_height))
-                self.template = cv2.resize(self.template, (min_width, min_height))
+                tracker_template = cv2.resize(tracker_template, (min_width, min_height))
             except cv2.error:
                 return error_ret_val  # Return error if resizing fails
 
         # Calculate normalized squared difference
         try:
             # Use cv2.matchTemplate with TM_SQDIFF_NORMED for better performance
-            result = cv2.matchTemplate(current_region, self.template, cv2.TM_SQDIFF_NORMED)
+            result = cv2.matchTemplate(current_region, tracker_template, cv2.TM_SQDIFF_NORMED)
             confidence = float(result[0][0])
             # Convert from [0, 1] range to [1, 0] range (invert since SQDIFF gives 0 for perfect match)
             confidence = 1.0 - confidence
         except cv2.error:
             return error_ret_val  # Return error if template matching fails
 
-        # # Update template with current region for next comparison if confidence is high
-        # if confidence < self.CONFIDENCE_THRESHOLD:
-        #     self.destroy_tracker()  # Destroy tracker if confidence is too low
-        #     return -1
-        
-        # self.template = current_region.copy()
         self.ssd = confidence
+        self.template = tracker_template
         return confidence, current_region
 
     def update_tracker(self, frame, advance_counter=True):
         """
         Updates the tracker with a new frame and returns the updated bounding box.
         If the tracker exceeds the specified number of frames to track, it stops tracking.
+        Also sets flag for RetinaFace detection at specific intervals.
         """
         # If the tracker has already been destroyed, signal inactive immediately
         if self.tracker is None:
             return False, None
 
         self.frame_counter = self.frame_counter + 1 if advance_counter else self.frame_counter  # Increment frame counter if specified
+
+        # Check if RetinaFace detection is needed at this frame
+        self.needs_retinaface_detection = (self.NUM_OF_FRAMES_TO_TRACK - self.frame_counter) in self._detection_intervals
 
         # If the tracker has been active for more than the specified number of frames, destroy it
         if self.frame_counter >= self.NUM_OF_FRAMES_TO_TRACK:
@@ -128,16 +152,36 @@ class Tracker:
         self.bbox = new_bbox
         confidence, region = self.calc_tracking_ssd(frame)
 
-        # Return False if confidence is too low
+        # If confidence is too low, request detection instead of destroying tracker
         if confidence < self.CONFIDENCE_THRESHOLD:
-            self.destroy_tracker()
-            return False, None
+            self.needs_retinaface_detection = True
+            self.waiting_for_detection = True
+            return True, new_bbox  # Continue tracking but mark as needing detection
         
         elif region is not None:
             # Update the template with the current region for next comparison
             self.template = region.copy()
+            # Reset waiting flag if confidence is good
+            self.waiting_for_detection = False
 
         return True, new_bbox  # Return updated bounding box if tracking is successful
+
+    def reset_retinaface_detection_flag(self):
+        """Reset the RetinaFace detection flag after detection has been performed"""
+        self.needs_retinaface_detection = False
+
+    def handle_detection_failure(self):
+        """Handle the case when detection was requested but no match was found.
+        This should be called when a tracker was waiting for detection but no matching
+        detection was found in the current frame."""
+        if self.waiting_for_detection:
+            self.destroy_tracker()
+            return False
+        return True
+
+    def get_detection_intervals(self):
+        """Get the detection intervals for debugging purposes"""
+        return sorted(self._detection_intervals, reverse=True)
 
     def destroy_tracker(self):
         """

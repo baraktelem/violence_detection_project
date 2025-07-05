@@ -1,0 +1,137 @@
+Detected 16 video files in input directory
+RetinaFace detects every 0.5 seconds with min confidence: 0.5
+Skeleton detects every 1 frames with min detection: 0.8, and min tracking confidence: 0.8
+
+[17:10] Processing video 1: 00_fall.mp4
+	1. Video Parameters:
+		Frame Width: 400
+		Frame Height: 300
+		FPS: 30
+		Number of Frames: 90
+[17:12] Finished processing video 1
+
+[17:12] Processing video 2: 01_hospital_exp.mp4
+	2. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 1048
+[17:29] Finished processing video 2
+
+[17:29] Processing video 3: 02_hospital_exp.mp4
+	3. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 632
+[17:41] Finished processing video 3
+
+[17:41] Processing video 4: four_people_struggle_proximity.mp4
+	4. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 90
+[17:44] Finished processing video 4
+
+[17:44] Processing video 5: four_people_violence_fast_movement.mp4
+	5. Video Parameters:
+		Frame Width: 640
+		Frame Height: 360
+		FPS: 30
+		Number of Frames: 150
+[17:51] Finished processing video 5
+
+[17:51] Processing video 6: kick_fast.mp4
+	6. Video Parameters:
+		Frame Width: 1920
+		Frame Height: 1080
+		FPS: 30
+		Number of Frames: 60
+[17:54] Finished processing video 6
+
+[17:54] Processing video 7: lying_down_few_people.mp4
+	7. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 60
+[17:55] Finished processing video 7
+
+[17:55] Processing video 8: lying_down_good_resolution.mp4
+	8. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 90
+[17:57] Finished processing video 8
+
+[17:57] Processing video 9: lying_down_proximity.mp4
+	9. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 120
+[18:10] Finished processing video 9
+
+[18:10] Processing video 10: multiple_people.mp4
+	10. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 150
+[18:20] Finished processing video 10
+
+[18:20] Processing video 11: people_walking_in_line.mp4
+	11. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 120
+[18:27] Finished processing video 11
+
+[18:27] Processing video 12: single_person_walking.mp4
+	12. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 60
+[18:28] Finished processing video 12
+
+[18:28] Processing video 13: two_people_facing_camera.mp4
+	13. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 180
+[18:35] Finished processing video 13
+
+[18:35] Processing video 14: two_people_hit.mp4
+	14. Video Parameters:
+		Frame Width: 320
+		Frame Height: 240
+		FPS: 30
+		Number of Frames: 60
+[18:36] Finished processing video 14
+
+[18:36] Processing video 15: two_people_struggle_proximity.mp4
+	15. Video Parameters:
+		Frame Width: 480
+		Frame Height: 480
+		FPS: 30
+		Number of Frames: 120
+[18:40] Finished processing video 15
+
+[18:40] Processing video 16: violence_proximity_multiple.mp4
+	16. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 150
+[19:02] Finished processing video 16
+
+[19:02] Finished processing all videos!
+Total frames processed: 3180
+Total processing time: 1:52:06.421592
+Average of 2.12 seconds for a frame
+Output videos saved to: c:\Users\barak\OneDrive - Technion\Documents\GitHub\violence_detection_project\face_detection\output\05_07_17_10

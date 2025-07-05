@@ -166,16 +166,18 @@ class FrameBuffer:
 
     def update_frame_trackers(self, frame_number, active_trackers):
         """Update which trackers were active when this frame was processed.
-        We store a lightweight snapshot (bbox, detection_source, ssd) instead of the live Tracker objects
+        We store a lightweight snapshot (bbox, detection_source, ssd, waiting_for_detection) instead of the live Tracker objects
         to prevent future updates from modifying historical states."""
         snapshot_trackers = []
         for trk in active_trackers:
             if trk.bbox:
-                snapshot_trackers.append({
-                    'bbox': tuple(map(int, trk.bbox)),
-                    'detection_source': trk.detection_source,
-                    'ssd': trk.ssd
-                })
+                        snapshot_trackers.append({
+            'bbox': tuple(map(int, trk.bbox)),
+            'detection_source': trk.detection_source,
+            'ssd': trk.ssd,
+            'waiting_for_detection': getattr(trk, 'waiting_for_detection', False),
+            'frame_counter': trk.frame_counter
+        })
         for buffered_frame in self.buffer:
             if buffered_frame.frame_number == frame_number:
                 buffered_frame.active_trackers = snapshot_trackers

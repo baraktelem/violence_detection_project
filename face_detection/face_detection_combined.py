@@ -281,6 +281,10 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
             if iou > CREATE_NEW_TRACKER_THRESHOLD:
                 if source == 'retinaface' or (source == 'skeleton' and tracker.detection_source != 'retinaface'):
                     tracker.initialize_tracker(frame, detection)
+                    # Reset waiting flag if tracker was waiting for detection
+                    if tracker.waiting_for_detection:
+                        tracker.waiting_for_detection = False
+                        print(f"Tracker recovered with {source} detection")
                 matched = True
                 break
         
@@ -300,6 +304,8 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
             new_tracker = Tracker(bbox_color=color)
             new_tracker.initialize_tracker(frame, detection)
             tracker_list.append(new_tracker)
+            # Debug: Print detection intervals for new tracker
+            print(f"New tracker created with detection intervals: {new_tracker.get_detection_intervals()}")
 
 def draw_results(frame, detections_retinaface, detections_skeleton, active_trackers):
     """Draw all detections and trackers on frame"""
@@ -336,10 +342,12 @@ def draw_results(frame, detections_retinaface, detections_skeleton, active_track
             bbox = tracker.get('bbox')
             detection_source = tracker.get('detection_source', 'unknown')
             ssd = tracker.get('ssd', 0.0)
+            waiting_for_detection = tracker.get('waiting_for_detection', False)
         else:
             bbox = tracker.bbox
             detection_source = tracker.detection_source
             ssd = tracker.ssd
+            waiting_for_detection = getattr(tracker, 'waiting_for_detection', False)
         
         if bbox:
             if isinstance(bbox, tuple):
@@ -347,9 +355,17 @@ def draw_results(frame, detections_retinaface, detections_skeleton, active_track
             else:
                 x, y, w, h = map(int, bbox[:4])
             color = TRACKER_COLOR
-            tracker_text = f"Track ({detection_source}) {ssd:.2f}"
+            # Add indicator if tracker is in re-detection phase or waiting for detection
+            re_detection_indicator = " (re-detection)" if detection_source == 're-detection' else ""
+            waiting_indicator = " (waiting)" if waiting_for_detection else ""
+            # Get frame counter for tracker objects
+            frame_counter = getattr(tracker, 'frame_counter', -1) if not isinstance(tracker, dict) else tracker.get('frame_counter', -1)
+            tracker_text = f"Track ({detection_source}){re_detection_indicator}{waiting_indicator} {ssd:.2f}"
+            frame_text = f"FC:{frame_counter}"
             cv2.rectangle(annotated_frame, (x, y), (x+w, y+h), color, 2)
             cv2.putText(annotated_frame, tracker_text, (x, y-10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+            cv2.putText(annotated_frame, frame_text, (x, y-25),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
     
     return annotated_frame
@@ -452,6 +468,48 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
 
         # Update trackers
         tracker_list = update_trackers(frame, tracker_list)
+
+        # Check if any trackers need RetinaFace detection
+        trackers_needing_detection = [tracker for tracker in tracker_list if tracker.needs_retinaface_detection]
+        if trackers_needing_detection and ENABLE_RETINAFACE:
+            # Log that trackers are requesting detection
+            print(
+                f"Frame {frame_count}: {len(trackers_needing_detection)} tracker(s) requesting RetinaFace detection"
+                f"Trackers frame counters: {[tracker.frame_counter for tracker in trackers_needing_detection]}"
+                f"Trackers SSD: {[tracker.ssd for tracker in trackers_needing_detection]}"
+                )
+            
+            # Perform RetinaFace detection for trackers that need it
+            additional_retinaface_detections = detect_faces_retinaface(frame)
+            if additional_retinaface_detections:
+                process_detections(frame, additional_retinaface_detections, tracker_list, 'retinaface', frame_buffer, frame_count)
+                current_frame_detections.extend(additional_retinaface_detections)
+            
+            # Reset the detection flags for all trackers that requested detection
+            for tracker in trackers_needing_detection:
+                tracker.reset_retinaface_detection_flag()
+        
+        # Handle trackers that were waiting for detection but no match was found
+        trackers_waiting_for_detection = [tracker for tracker in tracker_list if tracker.waiting_for_detection]
+        if trackers_waiting_for_detection:
+            # Check if any of these trackers found a match in the current detections
+            matched_trackers = []
+            for tracker in trackers_waiting_for_detection:
+                # Check if any current detection matches this tracker
+                found_match = False
+                for detection in current_frame_detections:
+                    iou = tracker.check_bbox_overlap(detection)
+                    if iou > CREATE_NEW_TRACKER_THRESHOLD:
+                        found_match = True
+                        break
+                
+                if not found_match:
+                    # No match found, destroy the tracker
+                    if not tracker.handle_detection_failure():
+                        print(f"Frame {frame_count}: Tracker destroyed due to detection failure")
+            
+            # Remove destroyed trackers from the list
+            tracker_list = [tracker for tracker in tracker_list if tracker.tracker is not None]
 
         # Add frame to buffer
         buffer_full = frame_buffer.add_frame(frame, frame_count)

@@ -1,0 +1,18 @@
+Detected 16 video files in input directory
+RetinaFace detects every 0.5 seconds with min confidence: 0.5
+Skeleton detects every 1 frames with min detection: 0.8, and min tracking confidence: 0.8
+
+[12:31] Processing video 1: 01_hospital_exp.mp4
+	1. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 1048
+[13:30] Finished processing video 1
+
+[13:30] Processing video 2: 02_hospital_exp.mp4
+	2. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 24
+		Number of Frames: 632
