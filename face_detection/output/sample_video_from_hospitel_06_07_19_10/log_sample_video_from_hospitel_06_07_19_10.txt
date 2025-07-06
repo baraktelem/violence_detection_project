@@ -1,0 +1,7 @@
+
+[19:10] Processing video 1: C:\Users\barak\OneDrive - Technion\project_violence_detection\sample_video_from_hospitel.mp4
+	1. Video Parameters:
+		Frame Width: 960
+		Frame Height: 576
+		FPS: 50
+		Number of Frames: 90099

@@ -52,8 +52,8 @@ def detect_faces_retinaface(frame):
         height, width = frame.shape[:2]
         bbox_x = [bbox[0], bbox[2]]
         bbox_y = [bbox[1], bbox[3]]
-        padding_x = (max(bbox_x) - min(bbox_x)) * 0.25
-        padding_y = (max(bbox_y) - min(bbox_y)) * 0.25
+        padding_x = (max(bbox_x) - min(bbox_x)) * 0.5
+        padding_y = (max(bbox_y) - min(bbox_y)) * 0.5
         bbox[0] = max(0, bbox[0] - padding_x)
         bbox[1] = max(0, bbox[1] - padding_y)
         bbox[2] = min(width, bbox[2] + padding_x)
@@ -104,8 +104,8 @@ def detect_faces_skeleton_recursively(frame):
         face_x2, face_y2 = max(face_x_coords), max(face_y_coords)
         
         # Add padding to face bbox
-        padding_x = (face_x2 - face_x1) * 0.5
-        padding_y = (face_y2 - face_y1) * 0.5
+        padding_x = (face_x2 - face_x1)
+        padding_y = (face_y2 - face_y1) * 1.5 # skeleton detctions are usually wider than they are tall, needs more padding
         face_x1 = max(0, face_x1 - padding_x)
         face_y1 = max(0, face_y1 - padding_y)
         face_x2 = min(width, face_x2 + padding_x)

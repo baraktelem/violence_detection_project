@@ -1,0 +1,49 @@
+Detected 5 video files in C:\Users\barak\OneDrive - Technion\מנהל מעבדת VISL הנדסת חשמל ומחשבים's files - p24w01-violencerecognition\WiseNET cctv video dataset\video_sets\set_1
+RetinaFace detects every 0.5 seconds with min confidence: 0.5
+Skeleton detects every 1 frames with min detection: 0.8, and min tracking confidence: 0.8
+
+[20:42] Processing video 1: video1_1.avi
+	1. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 1750
+[21:04] Finished processing video 1
+
+[21:04] Processing video 2: video1_2.avi
+	2. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 29
+		Number of Frames: 1750
+[21:33] Finished processing video 2
+
+[21:33] Processing video 3: video1_3.avi
+	3. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 1754
+[23:01] Finished processing video 3
+
+[23:01] Processing video 4: video1_4.avi
+	4. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 1746
+[23:37] Finished processing video 4
+
+[23:38] Processing video 5: video1_5.avi
+	5. Video Parameters:
+		Frame Width: 1280
+		Frame Height: 720
+		FPS: 30
+		Number of Frames: 1749
+[01:05] Finished processing video 5
+
+[01:05] Finished processing all videos!
+Total frames processed: 8749
+Total processing time: 4:22:34.550594
+Average of 1.80 seconds for a frame
+Output videos saved to: C:\Users\barak\OneDrive - Technion\Documents\GitHub\violence_detection_project\face_detection\output\set_1_05_07_20_42
