@@ -36,6 +36,10 @@ RETINAFACE_COLOR = (0, 255, 0)    # Green for RetinaFace detections
 SKELETON_COLOR = (0, 0, 255)      # Red for skeleton detections
 TRACKER_COLOR = (255, 0, 0)       # Blue for tracker boxes
 
+# Face anonymization parameters
+ANONYMIZATION_METHOD = 'debug_mode'  # 'debug_mode', 'black_rectangle', or 'gaussian_blur'
+GAUSSIAN_BLUR_KERNEL_SIZE = 15  # kernel size for Gaussian blur (must be odd)
+
 def detect_faces_retinaface(frame):
     """Detect faces using RetinaFace"""
     faces = RetinaFace.detect_faces(frame, threshold=RETINAFACE_CONFIDENCE_THRESHOLD)
@@ -307,66 +311,130 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
             # Debug: Print detection intervals for new tracker
             print(f"New tracker created with detection intervals: {new_tracker.get_detection_intervals()}")
 
-def draw_results(frame, detections_retinaface, detections_skeleton, active_trackers):
-    """Draw all detections and trackers on frame"""
+def anonymize_face_region(frame, bbox, method='black_rectangle'):
+    """Anonymize a face region in the frame using the specified method
+    
+    Args:
+        frame: Input frame
+        bbox: Bounding box coordinates [x1, y1, x2, y2]
+        method: Anonymization method ('black_rectangle' or 'gaussian_blur')
+    
+    Returns:
+        Frame with anonymized face region
+    """
+    x1, y1, x2, y2 = map(int, bbox)
+    
+    if method == 'black_rectangle':
+        # Draw a black rectangle over the face region
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 0), -1)
+    elif method == 'gaussian_blur':
+        # Extract the face region
+        face_region = frame[y1:y2, x1:x2]
+        if face_region.size > 0:  # Ensure the region is valid
+            # Apply Gaussian blur to the face region
+            blurred_face = cv2.GaussianBlur(face_region, (GAUSSIAN_BLUR_KERNEL_SIZE, GAUSSIAN_BLUR_KERNEL_SIZE), 0)
+            # Replace the original region with the blurred version
+            frame[y1:y2, x1:x2] = blurred_face
+    
+    return frame
+
+def draw_results(frame, detections_retinaface, detections_skeleton, active_trackers, 
+                anonymization_method=ANONYMIZATION_METHOD):
+    """Draw all detections and trackers on frame with optional face anonymization
+    
+    Args:
+        frame: Input frame
+        detections_retinaface: List of RetinaFace detections
+        detections_skeleton: List of skeleton detections
+        active_trackers: List of active trackers
+        anonymization_method: Method to use ('debug_mode', 'black_rectangle', or 'gaussian_blur')
+    """
     annotated_frame = frame.copy()
     
-    # Draw RetinaFace detections
-    for det in detections_retinaface:
-        x1, y1, x2, y2 = map(int, det['bbox'])
-        cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), RETINAFACE_COLOR, 2)
-        cv2.putText(annotated_frame, f"RF: {det['confidence']:.2f}", (x1, y1-10),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, RETINAFACE_COLOR, 2)
-    
-    # Draw Skeleton detections
-    for det in detections_skeleton:
-        # Draw the face bounding box
-        x1, y1, x2, y2 = map(int, det['bbox'])
-        cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), SKELETON_COLOR, 2)
-        cv2.putText(annotated_frame, "Skeleton", (x1, y1-10),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, SKELETON_COLOR, 2)
+    # Apply face anonymization if not in debug mode
+    if anonymization_method != 'debug_mode':
+        # Anonymize RetinaFace detections
+        for det in detections_retinaface:
+            annotated_frame = anonymize_face_region(annotated_frame, det['bbox'], anonymization_method)
         
-        # If DRAW_ENTIRE_SKELETON is True, draw the full skeleton
-        if DRAW_ENTIRE_SKELETON and 'results' in det:
-            if det['source'] == 'skeleton_multi':
-                # For multi-person detection, landmarks are already in the right format
-                skeleton.draw_multi_skeleton_landmarks(annotated_frame, [det['results'].pose_landmarks.landmark])
-            else:
-                # For single-person detection from old API
-                skeleton.draw_skeleton_landmarks(annotated_frame, det['results'])
-    
-    # Draw tracker boxes
-    for tracker in active_trackers:
-        # Handle both Tracker objects and snapshot dictionaries
-        if isinstance(tracker, dict):
-            bbox = tracker.get('bbox')
-            detection_source = tracker.get('detection_source', 'unknown')
-            ssd = tracker.get('ssd', 0.0)
-            waiting_for_detection = tracker.get('waiting_for_detection', False)
-        else:
-            bbox = tracker.bbox
-            detection_source = tracker.detection_source
-            ssd = tracker.ssd
-            waiting_for_detection = getattr(tracker, 'waiting_for_detection', False)
+        # Anonymize Skeleton detections
+        for det in detections_skeleton:
+            annotated_frame = anonymize_face_region(annotated_frame, det['bbox'], anonymization_method)
         
-        if bbox:
-            if isinstance(bbox, tuple):
-                x, y, w, h = map(int, bbox)
+        # Anonymize tracker regions
+        for tracker in active_trackers:
+            # Handle both Tracker objects and snapshot dictionaries
+            if isinstance(tracker, dict):
+                bbox = tracker.get('bbox')
             else:
-                x, y, w, h = map(int, bbox[:4])
-            color = TRACKER_COLOR
-            # Add indicator if tracker is in re-detection phase or waiting for detection
-            re_detection_indicator = " (re-detection)" if detection_source == 're-detection' else ""
-            waiting_indicator = " (waiting)" if waiting_for_detection else ""
-            # Get frame counter for tracker objects
-            frame_counter = getattr(tracker, 'frame_counter', -1) if not isinstance(tracker, dict) else tracker.get('frame_counter', -1)
-            tracker_text = f"Track ({detection_source}){re_detection_indicator}{waiting_indicator} {ssd:.2f}"
-            frame_text = f"FC:{frame_counter}"
-            cv2.rectangle(annotated_frame, (x, y), (x+w, y+h), color, 2)
-            cv2.putText(annotated_frame, tracker_text, (x, y-10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
-            cv2.putText(annotated_frame, frame_text, (x, y-25),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+                bbox = tracker.bbox
+            
+            if bbox:
+                if isinstance(bbox, tuple):
+                    x, y, w, h = map(int, bbox)
+                    tracker_bbox = [x, y, x+w, y+h]
+                else:
+                    tracker_bbox = bbox[:4]
+                annotated_frame = anonymize_face_region(annotated_frame, tracker_bbox, anonymization_method)
+    
+    # Draw debug information only in debug mode
+    if anonymization_method == 'debug_mode':
+        # Draw RetinaFace detections (frames only, not filled rectangles)
+        for det in detections_retinaface:
+            x1, y1, x2, y2 = map(int, det['bbox'])
+            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), RETINAFACE_COLOR, 2)
+            cv2.putText(annotated_frame, f"RF: {det['confidence']:.2f}", (x1, y1-10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, RETINAFACE_COLOR, 2)
+        
+        # Draw Skeleton detections (frames only, not filled rectangles)
+        for det in detections_skeleton:
+            # Draw the face bounding box
+            x1, y1, x2, y2 = map(int, det['bbox'])
+            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), SKELETON_COLOR, 2)
+            cv2.putText(annotated_frame, "Skeleton", (x1, y1-10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, SKELETON_COLOR, 2)
+            
+            # If DRAW_ENTIRE_SKELETON is True, draw the full skeleton
+            if DRAW_ENTIRE_SKELETON and 'results' in det:
+                if det['source'] == 'skeleton_multi':
+                    # For multi-person detection, landmarks are already in the right format
+                    skeleton.draw_multi_skeleton_landmarks(annotated_frame, [det['results'].pose_landmarks.landmark])
+                else:
+                    # For single-person detection from old API
+                    skeleton.draw_skeleton_landmarks(annotated_frame, det['results'])
+        
+        # Draw tracker boxes (frames only, not filled rectangles)
+        for tracker in active_trackers:
+            # Handle both Tracker objects and snapshot dictionaries
+            if isinstance(tracker, dict):
+                bbox = tracker.get('bbox')
+                detection_source = tracker.get('detection_source', 'unknown')
+                ssd = tracker.get('ssd', 0.0)
+                waiting_for_detection = tracker.get('waiting_for_detection', False)
+            else:
+                bbox = tracker.bbox
+                detection_source = tracker.detection_source
+                ssd = tracker.ssd
+                waiting_for_detection = getattr(tracker, 'waiting_for_detection', False)
+            
+            if bbox:
+                if isinstance(bbox, tuple):
+                    x, y, w, h = map(int, bbox)
+                else:
+                    x, y, w, h = map(int, bbox[:4])
+                color = TRACKER_COLOR
+                # Add indicator if tracker is in re-detection phase or waiting for detection
+                re_detection_indicator = " (re-detection)" if detection_source == 're-detection' else ""
+                waiting_indicator = " (waiting)" if waiting_for_detection else ""
+                # Get frame counter for tracker objects
+                frame_counter = getattr(tracker, 'frame_counter', -1) if not isinstance(tracker, dict) else tracker.get('frame_counter', -1)
+                tracker_text = f"Track ({detection_source}){re_detection_indicator}{waiting_indicator} {ssd:.2f}"
+                frame_text = f"FC:{frame_counter}"
+                cv2.rectangle(annotated_frame, (x, y), (x+w, y+h), color, 2)
+                cv2.putText(annotated_frame, tracker_text, (x, y-10),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+                cv2.putText(annotated_frame, frame_text, (x, y-25),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
     
     return annotated_frame
 
@@ -531,7 +599,7 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
                 frame_skeleton = [d for d in oldest_frame.frame_detections if d['source'].startswith('skeleton')]
                 
                 # Draw results and write frame
-                annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers)
+                annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers, ANONYMIZATION_METHOD)
                 out.write(annotated_frame)
 
     # Process remaining frames in buffer
@@ -543,7 +611,7 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
             frame_skeleton = [d for d in oldest_frame.frame_detections if d['source'].startswith('skeleton')]
             
             # Draw results and write frame
-            annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers)
+            annotated_frame = draw_results(oldest_frame.frame, frame_retinaface, frame_skeleton, oldest_frame.active_trackers, ANONYMIZATION_METHOD)
             out.write(annotated_frame)
 
     # Release resources

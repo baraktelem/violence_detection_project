@@ -5,3 +5,9 @@ supervision
 
 # additional for skeleton:
 mediapipe
+
+# additional for frame buffer and tracker
+numpy
+
+# RetinaFace dependency (PyPI version)
+retina-face
