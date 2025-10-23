@@ -21,6 +21,7 @@ RETINAFACE_CONFIDENCE_THRESHOLD = 0.5  # confidence threshold for face detection
 # Skeleton parameters
 ENABLE_SKELETON = True  # whether to use skeleton for face detection
 SKELETON_MIN_DETECTION_CONFIDENCE = 0.8  # minimum confidence for detection
+SKELETON_MIN_DETECTION_CONFIDENCE_SINGLE_PERSON = 0.5   # minimum confidence for detection when there's a a single person in the frame or less
 SKELETON_MIN_TRACKING_CONFIDENCE = 0.8   # minimum confidence for tracking
 DRAW_ENTIRE_SKELETON = True  # whether to draw the entire skeleton or just face landmarks
 MAX_PEOPLE_IN_FRAME = 5  # maximum number of people to track in a single frame
@@ -71,16 +72,20 @@ def detect_faces_retinaface(frame):
         })
     return detections
 
-def detect_faces_skeleton_recursively(frame):
+def detect_faces_skeleton_recursively(frame, tracker_list_len):
     """Legacy method that detects faces using skeleton module with recursive blurring logic"""
     detections = []
     max_iterations = 5  # Maximum number of detections to prevent infinite loop
     current_frame = frame.copy()
     
     for iteration in range(max_iterations):
+        if tracker_list_len <= 1 or iteration == 0:    # lower confidence threshold when there's a single person in the frame or less
+            min_detection_confidence = SKELETON_MIN_DETECTION_CONFIDENCE_SINGLE_PERSON
+        else:
+            min_detection_confidence = SKELETON_MIN_DETECTION_CONFIDENCE
         skeleton_results = skeleton.detect_skeleton_poses(
             current_frame,
-            min_detection_confidence=SKELETON_MIN_DETECTION_CONFIDENCE,
+            min_detection_confidence=min_detection_confidence,
             min_tracking_confidence=SKELETON_MIN_TRACKING_CONFIDENCE
         )
         
@@ -519,7 +524,7 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
 
         # Process RetinaFace detections
         detections_retinaface = []
-        if ENABLE_RETINAFACE and (frame_count <= 15 or frames_since_last_retinaface >= retinaface_freq_secs):
+        if ENABLE_RETINAFACE and (frame_count <= 15 or frames_since_last_retinaface >= retinaface_freq_secs or (total_frames - frame_count ) <= 30):
             detections_retinaface = detect_faces_retinaface(frame)
             if detections_retinaface:
                 process_detections(frame, detections_retinaface, tracker_list, 'retinaface', frame_buffer, frame_count)
@@ -528,8 +533,8 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
 
         # Process Skeleton detections
         detections_skeleton = []
-        if ENABLE_SKELETON and (frame_count <= 15 or frames_since_last_skeleton >= SKELETON_DETECTION_FREQUENCY_FRAMES):
-            detections_skeleton = detect_faces_skeleton_recursively(frame)
+        if ENABLE_SKELETON and (frame_count <= 15 or frames_since_last_skeleton >= SKELETON_DETECTION_FREQUENCY_FRAMES or (total_frames - frame_count ) <= 30):
+            detections_skeleton = detect_faces_skeleton_recursively(frame, len(tracker_list))
             if detections_skeleton:
                 process_detections(frame, detections_skeleton, tracker_list, 'skeleton', frame_buffer, frame_count)
                 current_frame_detections.extend(detections_skeleton)

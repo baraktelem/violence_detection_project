@@ -842,7 +842,7 @@ class FaceAnonymizationGUI:
         anonymization_method = self.convert_method_to_internal(method_display)
         
         # Process in separate thread to avoid GUI freezing
-        self.progress_label.config(text="Starting processing...")
+        self.progress_label.config(text="Processing...")
         self.root.config(cursor="wait")
         
         # Disable process button during processing
