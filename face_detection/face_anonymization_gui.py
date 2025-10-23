@@ -6,8 +6,8 @@ import os
 import threading
 from pathlib import Path
 import glob
-from PIL import Image, ImageTk
-# Remove heavy imports from startup - import only when needed
+# PIL is imported only when needed for blur preview
+# Remove heavy imports from startup - import only when needed:
 # import cv2
 # from face_detection_combined import process_video
 
@@ -26,8 +26,24 @@ class FaceAnonymizationGUI:
         self.anonymization_tab()
         self.manual_tab()
         
-        # Check dependencies after GUI is loaded
+        # Check dependencies and venv after GUI is loaded
         self.root.after(100, self.check_dependencies_async)
+        self.root.after(100, self.check_venv)
+        
+        # Try to import PIL after GUI is loaded (for blur preview)
+        # If it fails, blur preview just won't work but GUI will still function
+        self.root.after(100, self.try_import_pil)
+    
+    def try_import_pil(self):
+        """Try to import PIL for blur preview functionality"""
+        try:
+            from PIL import Image, ImageTk
+            # Store in globals for use by preview functions
+            globals()['Image'] = Image
+            globals()['ImageTk'] = ImageTk
+        except ImportError:
+            # PIL not installed - blur preview won't work but that's okay
+            pass
     
     def create_scrollable_frame(self, parent):
         """Helper method to create a scrollable frame with mousewheel support
@@ -69,7 +85,7 @@ class FaceAnonymizationGUI:
         return canvas, scrollable_frame, scrollbar
         
     def setup_tab(self):
-        """Tab 1: Setup & Installation - NO test run"""
+        """Tab 1: Setup & Installation"""
         tab_container = ttk.Frame(self.notebook)
         self.notebook.add(tab_container, text="Setup & Installation")
         
@@ -81,18 +97,46 @@ class FaceAnonymizationGUI:
                                font=('Arial', 16, 'bold'))
         title_label.pack(pady=20)
         
-        # Dependency check section
-        deps_frame = ttk.LabelFrame(self.setup_frame, text="Dependency Check", padding=10)
+        # Virtual Environment section
+        venv_frame = ttk.LabelFrame(self.setup_frame, text="1. Virtual Environment", padding=10)
+        venv_frame.pack(fill='x', padx=20, pady=10)
+        
+        ttk.Label(venv_frame, text="Recommended: Use a virtual environment named 'face_anon_venv'", 
+                 font=('Arial', 9, 'italic'), foreground='gray').pack(anchor='w', pady=(0, 10))
+        
+        venv_status_frame = ttk.Frame(venv_frame)
+        venv_status_frame.pack(fill='x', pady=5)
+        
+        ttk.Label(venv_status_frame, text="Virtual Environment:", width=20).pack(side='left')
+        self.venv_status_label = ttk.Label(venv_status_frame, text="Checking...", foreground='orange')
+        self.venv_status_label.pack(side='left', padx=10)
+        
+        venv_buttons_frame = ttk.Frame(venv_frame)
+        venv_buttons_frame.pack(pady=5)
+        
+        self.create_venv_btn = ttk.Button(venv_buttons_frame, text="Create Virtual Environment", 
+                                         command=self.create_venv, state='disabled')
+        self.create_venv_btn.pack(side='left', padx=5)
+        
+        ttk.Button(venv_buttons_frame, text="Refresh Check", 
+                  command=self.check_venv).pack(side='left', padx=5)
+        
+        # Dependency Installation section
+        deps_frame = ttk.LabelFrame(self.setup_frame, text="2. Package Installation", padding=10)
         deps_frame.pack(fill='x', padx=20, pady=10)
         
-        self.deps_status = {}
-        dependencies = ['opencv-contrib-python', 'numpy', 'retina-face', 'mediapipe']
+        ttk.Label(deps_frame, text="Install required Python packages (from requirements.txt):", 
+                 font=('Arial', 9, 'italic'), foreground='gray').pack(anchor='w', pady=(0, 10))
         
-        for dep in dependencies:
+        self.deps_status = {}
+        # Read dependencies from requirements file
+        self.dependencies_list = self.read_requirements_file()
+        
+        for dep in self.dependencies_list:
             frame = ttk.Frame(deps_frame)
             frame.pack(fill='x', pady=2)
             
-            ttk.Label(frame, text=f"{dep}:", width=20).pack(side='left')
+            ttk.Label(frame, text=f"{dep}:", width=25).pack(side='left')
             status_label = ttk.Label(frame, text="Checking...", foreground='orange')
             status_label.pack(side='left', padx=10)
             self.deps_status[dep] = status_label
@@ -102,23 +146,48 @@ class FaceAnonymizationGUI:
                                 command=self.install_dependencies)
         install_btn.pack(pady=10)
         
-        # System check section
-        system_frame = ttk.LabelFrame(self.setup_frame, text="System Check", padding=10)
+        # System Verification section
+        system_frame = ttk.LabelFrame(self.setup_frame, text="3. System Verification", padding=10)
         system_frame.pack(fill='x', padx=20, pady=10)
         
-        self.system_status = ttk.Label(system_frame, text="Click 'Check System' to verify installation")
-        self.system_status.pack(pady=5)
+        ttk.Label(system_frame, text="Verify that all components are working correctly:", 
+                 font=('Arial', 9, 'italic'), foreground='gray').pack(anchor='w', pady=(0, 10))
         
-        check_btn = ttk.Button(system_frame, text="Check System", 
-                             command=self.check_system)
-        check_btn.pack(pady=5)
+        # System check items
+        self.system_checks = {}
+        check_items = [
+            ('imports', 'Package Imports'),
+            ('opencv', 'OpenCV Functionality'),
+            ('face_detection', 'Face Detection Models'),
+            ('video_codecs', 'Video Codec Support'),
+            ('gpu', 'GPU Availability (Optional)')
+        ]
         
-        # Model download section
-        model_frame = ttk.LabelFrame(self.setup_frame, text="Model Download", padding=10)
+        for check_id, check_name in check_items:
+            frame = ttk.Frame(system_frame)
+            frame.pack(fill='x', pady=2)
+            
+            ttk.Label(frame, text=f"{check_name}:", width=25).pack(side='left')
+            status_label = ttk.Label(frame, text="Not checked", foreground='gray')
+            status_label.pack(side='left', padx=10)
+            self.system_checks[check_id] = status_label
+        
+        check_btn = ttk.Button(system_frame, text="Run System Verification", 
+                             command=self.run_system_verification)
+        check_btn.pack(pady=10)
+        
+        # Overall status
+        self.overall_status_label = ttk.Label(system_frame, text="", font=('Arial', 10, 'bold'))
+        self.overall_status_label.pack(pady=10)
+        
+        # Model download info section
+        model_frame = ttk.LabelFrame(self.setup_frame, text="4. Model Information", padding=10)
         model_frame.pack(fill='x', padx=20, pady=10)
         
-        self.model_status = ttk.Label(model_frame, text="MediaPipe models will be downloaded automatically")
-        self.model_status.pack(pady=5)
+        ttk.Label(model_frame, text="ℹ️ MediaPipe models will be downloaded automatically on first use.", 
+                 wraplength=700, justify='left').pack(anchor='w', pady=5)
+        ttk.Label(model_frame, text="ℹ️ RetinaFace models will be downloaded automatically on first detection.", 
+                 wraplength=700, justify='left').pack(anchor='w', pady=5)
         
     def anonymization_tab(self):
         """Tab 2: Automatic Anonymization - NO real-time progress, NO statistics, sequential only"""
@@ -240,12 +309,50 @@ class FaceAnonymizationGUI:
                                    values=["Black Rectangle", "Blur"],
                                    state="readonly", width=20)
         method_combo.grid(row=0, column=1, sticky='w')
+        method_combo.bind('<<ComboboxSelected>>', self.on_anon_method_change)
+        
+        # Blur strength slider (only visible when Blur is selected)
+        self.blur_frame = ttk.Frame(settings_grid)
+        self.blur_frame.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(10, 0))
+        self.blur_frame.grid_remove()  # Hidden by default
+        
+        blur_control_frame = ttk.Frame(self.blur_frame)
+        blur_control_frame.pack(fill='x')
+        
+        ttk.Label(blur_control_frame, text="Blur Strength:").pack(side='left', padx=(0, 10))
+        
+        # Blur slider with labels
+        blur_slider_frame = ttk.Frame(blur_control_frame)
+        blur_slider_frame.pack(side='left', fill='x', expand=True)
+        
+        ttk.Label(blur_slider_frame, text="Low").pack(side='left', padx=2)
+        self.blur_strength = tk.IntVar(value=15)
+        self.blur_slider = ttk.Scale(blur_slider_frame, from_=1, to=99, orient='horizontal',
+                                     variable=self.blur_strength, command=self.update_blur_preview)
+        self.blur_slider.pack(side='left', fill='x', expand=True, padx=5)
+        ttk.Label(blur_slider_frame, text="High").pack(side='left', padx=2)
+        
+        # Blur value display
+        self.blur_value_label = ttk.Label(blur_control_frame, text="15", width=3)
+        self.blur_value_label.pack(side='left', padx=(5, 0))
+        
+        # Blur preview
+        blur_preview_frame = ttk.Frame(self.blur_frame)
+        blur_preview_frame.pack(pady=(10, 0))
+        
+        ttk.Label(blur_preview_frame, text="Preview:").pack(side='left', padx=(0, 10))
+        
+        self.blur_preview_canvas = tk.Canvas(blur_preview_frame, width=100, height=100, bg='white')
+        self.blur_preview_canvas.pack(side='left')
+        
+        # Initialize preview after widget is created
+        self.root.after(100, self.update_blur_preview)
         
         # Output folder selection
-        ttk.Label(settings_grid, text="Output Folder:").grid(row=1, column=0, sticky='w', padx=(0, 10), pady=(10, 0))
+        ttk.Label(settings_grid, text="Output Folder:").grid(row=2, column=0, sticky='w', padx=(0, 10), pady=(10, 0))
         self.output_path = tk.StringVar()
         output_frame = ttk.Frame(settings_grid)
-        output_frame.grid(row=1, column=1, sticky='w', pady=(10, 0))
+        output_frame.grid(row=2, column=1, sticky='w', pady=(10, 0))
         
         self.output_entry = ttk.Entry(output_frame, textvariable=self.output_path, width=40, state='readonly')
         self.output_entry.pack(side='left', padx=(0, 5))
@@ -401,11 +508,48 @@ class FaceAnonymizationGUI:
         
         self.manual_anon_method = tk.StringVar(value='black_rectangle')
         ttk.Radiobutton(anon_frame, text="Black Rectangle", variable=self.manual_anon_method, 
-                       value='black_rectangle', command=self.update_frame_display).pack(side='left', padx=2)
-        ttk.Radiobutton(anon_frame, text="Gaussian Blur", variable=self.manual_anon_method, 
-                       value='gaussian_blur', command=self.update_frame_display).pack(side='left', padx=2)
+                       value='black_rectangle', command=self.on_manual_anon_change).pack(side='left', padx=2)
+        ttk.Radiobutton(anon_frame, text="Blur", variable=self.manual_anon_method, 
+                       value='gaussian_blur', command=self.on_manual_anon_change).pack(side='left', padx=2)
         ttk.Radiobutton(anon_frame, text="Frame Only", variable=self.manual_anon_method, 
-                       value='frame_only', command=self.update_frame_display).pack(side='left', padx=2)
+                       value='frame_only', command=self.on_manual_anon_change).pack(side='left', padx=2)
+        
+        # Blur strength slider for manual tab (only visible when Gaussian Blur is selected)
+        self.manual_blur_frame = ttk.Frame(tracker_frame)
+        self.manual_blur_frame.pack(pady=5, fill='x')
+        self.manual_blur_frame.pack_forget()  # Hidden by default
+        
+        manual_blur_control_frame = ttk.Frame(self.manual_blur_frame)
+        manual_blur_control_frame.pack(fill='x')
+        
+        ttk.Label(manual_blur_control_frame, text="Blur Strength:").pack(side='left', padx=(5, 10))
+        
+        # Blur slider with labels
+        manual_blur_slider_frame = ttk.Frame(manual_blur_control_frame)
+        manual_blur_slider_frame.pack(side='left', fill='x', expand=True)
+        
+        ttk.Label(manual_blur_slider_frame, text="Low").pack(side='left', padx=2)
+        self.manual_blur_strength = tk.IntVar(value=15)
+        self.manual_blur_slider = ttk.Scale(manual_blur_slider_frame, from_=1, to=99, orient='horizontal',
+                                            variable=self.manual_blur_strength, command=self.update_manual_blur_preview)
+        self.manual_blur_slider.pack(side='left', fill='x', expand=True, padx=5)
+        ttk.Label(manual_blur_slider_frame, text="High").pack(side='left', padx=2)
+        
+        # Blur value display
+        self.manual_blur_value_label = ttk.Label(manual_blur_control_frame, text="15", width=3)
+        self.manual_blur_value_label.pack(side='left', padx=(5, 0))
+        
+        # Blur preview for manual tab
+        manual_blur_preview_frame = ttk.Frame(self.manual_blur_frame)
+        manual_blur_preview_frame.pack(pady=(10, 0))
+        
+        ttk.Label(manual_blur_preview_frame, text="Preview:").pack(side='left', padx=(0, 10))
+        
+        self.manual_blur_preview_canvas = tk.Canvas(manual_blur_preview_frame, width=100, height=100, bg='white')
+        self.manual_blur_preview_canvas.pack(side='left')
+        
+        # Initialize preview after widget is created
+        self.root.after(100, self.update_manual_blur_preview)
         
         # Active trackers count and save button
         save_frame = ttk.Frame(tracker_frame)
@@ -434,6 +578,94 @@ class FaceAnonymizationGUI:
             "Blur": "gaussian_blur"
         }
         return method_map.get(display_value, "black_rectangle")  # Default to black_rectangle
+    
+    # Blur preview and method change handlers
+    def on_anon_method_change(self, event=None):
+        """Show/hide blur strength slider based on selected anonymization method"""
+        if self.anonymization_method.get() == "Blur":
+            self.blur_frame.grid()
+        else:
+            self.blur_frame.grid_remove()
+    
+    def create_blurred_smiley_image(self, blur_strength):
+        """Create a blurred smiley face image with the specified blur strength
+        
+        Args:
+            blur_strength: IntVar containing the blur kernel size
+            
+        Returns:
+            PIL ImageTk.PhotoImage of the blurred smiley, or None if imports fail
+        """
+        try:
+            import cv2
+            import numpy as np
+            from PIL import Image, ImageTk
+        except ImportError:
+            return None
+        
+        # Create a 100x100 image with a smiley face
+        img = np.ones((100, 100, 3), dtype=np.uint8) * 255
+        
+        # Draw smiley face
+        cv2.circle(img, (50, 50), 40, (0, 255, 255), -1)  # Face (yellow)
+        cv2.circle(img, (35, 40), 5, (0, 0, 0), -1)  # Left eye
+        cv2.circle(img, (65, 40), 5, (0, 0, 0), -1)  # Right eye
+        cv2.ellipse(img, (50, 60), (20, 10), 0, 0, 180, (0, 0, 0), 2)  # Smile
+        
+        # Apply blur
+        blur_val = int(float(blur_strength.get()))
+        if blur_val % 2 == 0:
+            blur_val += 1
+        blurred = cv2.GaussianBlur(img, (blur_val, blur_val), 0)
+        
+        # Convert to PIL Image
+        img_rgb = cv2.cvtColor(blurred, cv2.COLOR_BGR2RGB)
+        pil_img = Image.fromarray(img_rgb)
+        return ImageTk.PhotoImage(pil_img)
+    
+    def update_blur_preview(self, value=None):
+        """Update the blur preview when slider changes"""
+        # Update the value label
+        blur_val = int(float(self.blur_strength.get()))
+        # Ensure blur value is odd
+        if blur_val % 2 == 0:
+            blur_val += 1
+        self.blur_value_label.config(text=str(blur_val))
+        
+        # Create and update the smiley preview
+        photo = self.create_blurred_smiley_image(self.blur_strength)
+        if photo:
+            self.blur_preview_canvas.delete("all")
+            self.blur_preview_canvas.create_image(50, 50, image=photo)
+            self.blur_preview_canvas.image = photo  # Keep a reference
+    
+    def on_manual_anon_change(self):
+        """Show/hide blur strength slider based on selected anonymization method"""
+        if self.manual_anon_method.get() == 'gaussian_blur':
+            self.manual_blur_frame.pack(pady=5, fill='x')
+        else:
+            self.manual_blur_frame.pack_forget()
+        self.update_frame_display()
+    
+    def update_manual_blur_preview(self, value=None):
+        """Update the manual blur preview when slider changes"""
+        # Update the value label
+        blur_val = int(float(self.manual_blur_strength.get()))
+        # Ensure blur value is odd
+        if blur_val % 2 == 0:
+            blur_val += 1
+        self.manual_blur_value_label.config(text=str(blur_val))
+        
+        # Create and update the smiley preview
+        photo = self.create_blurred_smiley_image(self.manual_blur_strength)
+        if photo:
+            self.manual_blur_preview_canvas.delete("all")
+            self.manual_blur_preview_canvas.create_image(50, 50, image=photo)
+            self.manual_blur_preview_canvas.image = photo  # Keep a reference
+        
+        # Update the frame display if video is loaded
+        if self.video_cap is not None:
+            self.update_frame_display()
     
     # File selection function
     def select_input(self):
@@ -653,6 +885,13 @@ class FaceAnonymizationGUI:
             # Set anonymization method in the module
             fdc.ANONYMIZATION_METHOD = anonymization_method
             
+            # Set blur strength if using Gaussian blur
+            if anonymization_method == 'gaussian_blur':
+                blur_val = int(float(self.blur_strength.get()))
+                if blur_val % 2 == 0:
+                    blur_val += 1
+                fdc.GAUSSIAN_BLUR_KERNEL_SIZE = blur_val
+            
             # Create a temporary log file (required by process_video but we don't need it)
             temp_log = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False)
             log_file = temp_log.name
@@ -686,6 +925,13 @@ class FaceAnonymizationGUI:
             
             # Set anonymization method in the module
             fdc.ANONYMIZATION_METHOD = anonymization_method
+            
+            # Set blur strength if using Gaussian blur
+            if anonymization_method == 'gaussian_blur':
+                blur_val = int(float(self.blur_strength.get()))
+                if blur_val % 2 == 0:
+                    blur_val += 1
+                fdc.GAUSSIAN_BLUR_KERNEL_SIZE = blur_val
             
             # Get selected video files based on checkboxes
             selected_video_files = []
@@ -756,11 +1002,12 @@ class FaceAnonymizationGUI:
                 'opencv-contrib-python': 'cv2',
                 'numpy': 'numpy',
                 'retina-face': 'retinaface',
-                'mediapipe': 'mediapipe'
+                'mediapipe': 'mediapipe',
+                'pillow': 'PIL'
             }
             
             # Read requirements file
-            requirements_file = os.path.join(os.path.dirname(__file__), 'requirements_improved.txt')
+            requirements_file = os.path.join(os.path.dirname(__file__), 'requirements.txt')
             
             # Try to read from requirements file, fallback to hardcoded list
             packages_to_check = []
@@ -800,6 +1047,10 @@ class FaceAnonymizationGUI:
                         mp.solutions.pose
                         status = "✓ Installed"
                         color = 'green'
+                    elif import_name == 'PIL':
+                        from PIL import Image, ImageTk
+                        status = "✓ Installed"
+                        color = 'green'
                     else:
                         # Generic import check
                         __import__(import_name)
@@ -827,14 +1078,295 @@ class FaceAnonymizationGUI:
         if package_name in self.deps_status:
             self.deps_status[package_name].config(text=status, foreground=color)
         
-    # Placeholder methods - will implement these next
-    def install_dependencies(self):
-        """Install all dependencies"""
-        messagebox.showinfo("Info", "Dependency installation will be implemented next")
+    # Helper function to read requirements file
+    def read_requirements_file(self):
+        """Read package names from requirements.txt"""
+        requirements_file = os.path.join(os.path.dirname(__file__), 'requirements.txt')
+        packages = []
         
-    def check_system(self):
-        """Check system installation"""
-        messagebox.showinfo("Info", "System check will be implemented next")
+        try:
+            with open(requirements_file, 'r') as f:
+                for line in f:
+                    line = line.strip()
+                    # Skip empty lines and comments
+                    if line and not line.startswith('#'):
+                        # Extract package name (before == or >=)
+                        package = line.split('==')[0].split('>=')[0].strip()
+                        packages.append(package)
+        except FileNotFoundError:
+            # Fallback to hardcoded list if file not found
+            packages = ['opencv-contrib-python', 'numpy', 'retina-face', 'mediapipe', 'pillow']
+        
+        return packages
+    
+    # Virtual Environment functions
+    def check_venv(self):
+        """Check if face_anon_venv exists"""
+        # Show checking indicator
+        self.venv_status_label.config(text="Checking...", foreground='orange')
+        
+        # Delay the actual check slightly so "Checking..." is visible
+        def do_check():
+            venv_path = os.path.join(os.path.dirname(__file__), 'face_anon_venv')
+            abs_venv_path = os.path.abspath(venv_path)
+            
+            # Debug: Print paths for troubleshooting
+            print(f"[DEBUG] Expected venv path: {abs_venv_path}")
+            print(f"[DEBUG] Current sys.prefix: {os.path.abspath(sys.prefix)}")
+            print(f"[DEBUG] Current sys.executable: {sys.executable}")
+            
+            if os.path.exists(venv_path):
+                # Check if it's a valid venv
+                if os.path.exists(os.path.join(venv_path, 'Scripts', 'python.exe')) or \
+                   os.path.exists(os.path.join(venv_path, 'bin', 'python')):
+                    
+                    # Check if we're running in this venv
+                    # sys.prefix points to the Python installation directory
+                    current_venv = os.path.abspath(sys.prefix)
+                    
+                    # Check if current Python is running from this venv
+                    # Compare absolute paths to handle different path formats
+                    if current_venv == abs_venv_path or 'face_anon_venv' in current_venv.lower():
+                        self.venv_status_label.config(text="✓ Active (Running in face_anon_venv)", foreground='green')
+                        self.create_venv_btn.config(state='disabled')
+                    else:
+                        # Show current env for debugging
+                        current_env_name = os.path.basename(current_venv)
+                        self.venv_status_label.config(
+                            text=f"⚠ Exists but not active (using: {current_env_name})", 
+                            foreground='orange')
+                        self.create_venv_btn.config(state='disabled')
+                else:
+                    self.venv_status_label.config(text="✗ Invalid venv folder", foreground='red')
+                    self.create_venv_btn.config(state='normal')
+            else:
+                self.venv_status_label.config(text="✗ Not found", foreground='red')
+                self.create_venv_btn.config(state='normal')
+        
+        # Schedule the check after 200ms so "Checking..." is visible
+        self.root.after(200, do_check)
+    
+    def create_venv(self):
+        """Create virtual environment"""
+        venv_path = os.path.join(os.path.dirname(__file__), 'face_anon_venv')
+        
+        if os.path.exists(venv_path):
+            if not messagebox.askyesno("Confirm", "face_anon_venv already exists. Delete and recreate?"):
+                return
+            import shutil
+            shutil.rmtree(venv_path)
+        
+        self.venv_status_label.config(text="Creating...", foreground='orange')
+        self.create_venv_btn.config(state='disabled')
+        
+        def create_venv_thread():
+            try:
+                import venv
+                venv.create(venv_path, with_pip=True)
+                self.root.after(0, lambda: self.venv_status_label.config(
+                    text="✓ Created successfully", foreground='green'))
+                
+                # Ask user if they want to close the application now
+                def ask_to_close():
+                    result = messagebox.askyesno("Virtual Environment Created", 
+                        f"Virtual environment created successfully at:\n{venv_path}\n\n"
+                        "⚠️ IMPORTANT: To use it, you must:\n"
+                        "1. Close this application\n"
+                        "2. Activate the environment:\n"
+                        "   Windows: face_anon_venv\\Scripts\\activate\n"
+                        "   Linux/Mac: source face_anon_venv/bin/activate\n"
+                        "3. Reopen this application\n\n"
+                        "Close application now?",
+                        icon='warning')
+                    if result:
+                        self.root.quit()
+                
+                self.root.after(0, ask_to_close)
+            except Exception as e:
+                self.root.after(0, lambda: self.venv_status_label.config(
+                    text=f"✗ Error: {str(e)}", foreground='red'))
+                self.root.after(0, lambda: messagebox.showerror("Error", f"Failed to create venv:\n{str(e)}"))
+            finally:
+                self.root.after(0, lambda: self.create_venv_btn.config(state='normal'))
+        
+        thread = threading.Thread(target=create_venv_thread)
+        thread.daemon = True
+        thread.start()
+    
+    def install_dependencies(self):
+        """Install all dependencies from requirements.txt"""
+        requirements_file = os.path.join(os.path.dirname(__file__), 'requirements.txt')
+        
+        if not os.path.exists(requirements_file):
+            messagebox.showerror("Error", f"Requirements file not found:\n{requirements_file}")
+            return
+        
+        if messagebox.askyesno("Confirm Installation", 
+                              "This will install all required packages from requirements.txt using pip.\n\n"
+                              "This may take several minutes.\n\n"
+                              "Continue?"):
+            def install_thread():
+                try:
+                    import subprocess
+                    
+                    print("\n" + "="*80)
+                    print("STARTING PACKAGE INSTALLATION")
+                    print("="*80)
+                    print(f"Requirements file: {requirements_file}")
+                    print(f"Python executable: {sys.executable}")
+                    print(f"Command: {sys.executable} -m pip install -r {requirements_file}")
+                    print("="*80 + "\n")
+                    
+                    # Set all package statuses to "Installing..."
+                    for pkg in self.dependencies_list:
+                        if pkg in self.deps_status:
+                            self.root.after(0, lambda p=pkg: self.deps_status[p].config(
+                                text="Installing...", foreground='orange'))
+                    
+                    # Install from requirements file
+                    self.root.after(0, lambda: messagebox.showinfo("Installing", 
+                        "Installing packages from requirements.txt...\n\n"
+                        "This may take a few minutes. Please wait.\n\n"
+                        "Check the console/terminal for detailed progress."))
+                    
+                    result = subprocess.run([sys.executable, '-m', 'pip', 'install', '-r', requirements_file],
+                                          capture_output=True, text=True)
+                    
+                    # Print full output to console
+                    print("\n" + "="*80)
+                    print("INSTALLATION OUTPUT")
+                    print("="*80)
+                    print("STDOUT:")
+                    print(result.stdout)
+                    print("\nSTDERR:")
+                    print(result.stderr)
+                    print("\nRETURN CODE:", result.returncode)
+                    print("="*80 + "\n")
+                    
+                    if result.returncode == 0:
+                        print("✓ Installation completed successfully!")
+                        # Re-check all dependencies after installation
+                        self.root.after(0, self.check_dependencies_async)
+                        self.root.after(0, lambda: messagebox.showinfo("Complete", 
+                            "Installation complete!\n\nPlease restart the application."))
+                    else:
+                        print("✗ Installation failed!")
+                        error_msg = result.stderr if result.stderr else "Unknown error"
+                        # Show truncated error in dialog, full error is in console
+                        self.root.after(0, lambda: messagebox.showerror("Error", 
+                            f"Installation failed!\n\n"
+                            f"Error (first 500 chars):\n{error_msg[:500]}\n\n"
+                            f"See console/terminal for full error details."))
+                    
+                except Exception as e:
+                    print(f"\n✗ Exception during installation: {str(e)}")
+                    import traceback
+                    traceback.print_exc()
+                    self.root.after(0, lambda: messagebox.showerror("Error", 
+                        f"Installation failed:\n{str(e)}\n\n"
+                        f"See console/terminal for full error details."))
+            
+            thread = threading.Thread(target=install_thread)
+            thread.daemon = True
+            thread.start()
+    
+    def run_system_verification(self):
+        """Run comprehensive system verification"""
+        def verify_thread():
+            all_passed = True
+            
+            # 1. Check imports
+            self.root.after(0, lambda: self.system_checks['imports'].config(
+                text="Checking...", foreground='orange'))
+            try:
+                import cv2
+                import numpy as np
+                from retinaface import RetinaFace
+                import mediapipe as mp
+                from PIL import Image
+                self.root.after(0, lambda: self.system_checks['imports'].config(
+                    text="✓ Pass", foreground='green'))
+            except Exception as e:
+                self.root.after(0, lambda: self.system_checks['imports'].config(
+                    text=f"✗ Fail: {str(e)[:30]}", foreground='red'))
+                all_passed = False
+            
+            # 2. Check OpenCV functionality
+            self.root.after(0, lambda: self.system_checks['opencv'].config(
+                text="Checking...", foreground='orange'))
+            try:
+                import cv2
+                import numpy as np
+                # Test basic operations
+                test_img = np.zeros((100, 100, 3), dtype=np.uint8)
+                blurred = cv2.GaussianBlur(test_img, (5, 5), 0)
+                self.root.after(0, lambda: self.system_checks['opencv'].config(
+                    text="✓ Pass", foreground='green'))
+            except Exception as e:
+                self.root.after(0, lambda: self.system_checks['opencv'].config(
+                    text=f"✗ Fail", foreground='red'))
+                all_passed = False
+            
+            # 3. Check face detection models
+            self.root.after(0, lambda: self.system_checks['face_detection'].config(
+                text="Checking...", foreground='orange'))
+            try:
+                from retinaface import RetinaFace
+                import mediapipe as mp
+                # Just verify they can be instantiated
+                mp_pose = mp.solutions.pose.Pose()
+                mp_pose.close()
+                self.root.after(0, lambda: self.system_checks['face_detection'].config(
+                    text="✓ Pass", foreground='green'))
+            except Exception as e:
+                self.root.after(0, lambda: self.system_checks['face_detection'].config(
+                    text=f"✗ Fail", foreground='red'))
+                all_passed = False
+            
+            # 4. Check video codecs
+            self.root.after(0, lambda: self.system_checks['video_codecs'].config(
+                text="Checking...", foreground='orange'))
+            try:
+                import cv2
+                # Check if video writer works
+                fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+                if fourcc != -1:
+                    self.root.after(0, lambda: self.system_checks['video_codecs'].config(
+                        text="✓ Pass", foreground='green'))
+                else:
+                    self.root.after(0, lambda: self.system_checks['video_codecs'].config(
+                        text="⚠ Limited", foreground='orange'))
+            except Exception as e:
+                self.root.after(0, lambda: self.system_checks['video_codecs'].config(
+                    text="⚠ Limited", foreground='orange'))
+            
+            # 5. Check GPU (optional)
+            self.root.after(0, lambda: self.system_checks['gpu'].config(
+                text="Checking...", foreground='orange'))
+            try:
+                import cv2
+                gpu_count = cv2.cuda.getCudaEnabledDeviceCount() if hasattr(cv2, 'cuda') else 0
+                if gpu_count > 0:
+                    self.root.after(0, lambda: self.system_checks['gpu'].config(
+                        text=f"✓ Available ({gpu_count} device(s))", foreground='green'))
+                else:
+                    self.root.after(0, lambda: self.system_checks['gpu'].config(
+                        text="○ Not available (CPU only)", foreground='gray'))
+            except:
+                self.root.after(0, lambda: self.system_checks['gpu'].config(
+                    text="○ Not available (CPU only)", foreground='gray'))
+            
+            # Overall status
+            if all_passed:
+                self.root.after(0, lambda: self.overall_status_label.config(
+                    text="✓ System Ready - All tests passed!", foreground='green'))
+            else:
+                self.root.after(0, lambda: self.overall_status_label.config(
+                    text="⚠ Some checks failed - See above for details", foreground='orange'))
+        
+        thread = threading.Thread(target=verify_thread)
+        thread.daemon = True
+        thread.start()
         
     # === Video Player Functions (Phase 1) ===
     
@@ -1438,7 +1970,11 @@ class FaceAnonymizationGUI:
                 elif anon_method == 'gaussian_blur':
                     face_region = frame_rgb[y1:y2, x1:x2]
                     if face_region.size > 0:
-                        blurred = cv2.GaussianBlur(face_region, (51, 51), 0)
+                        # Get blur strength from slider (ensure it's odd)
+                        blur_val = int(float(self.manual_blur_strength.get()))
+                        if blur_val % 2 == 0:
+                            blur_val += 1
+                        blurred = cv2.GaussianBlur(face_region, (blur_val, blur_val), 0)
                         frame_rgb[y1:y2, x1:x2] = blurred
         
         return frame_rgb
@@ -1550,7 +2086,11 @@ class FaceAnonymizationGUI:
                             elif anon_method == 'gaussian_blur':
                                 face_region = frame_rgb[y1:y2, x1:x2]
                                 if face_region.size > 0:
-                                    blurred = cv2.GaussianBlur(face_region, (51, 51), 0)
+                                    # Get blur strength from slider (ensure it's odd)
+                                    blur_val = int(float(self.manual_blur_strength.get()))
+                                    if blur_val % 2 == 0:
+                                        blur_val += 1
+                                    blurred = cv2.GaussianBlur(face_region, (blur_val, blur_val), 0)
                                     frame_rgb[y1:y2, x1:x2] = blurred
                 
                 # Draw boxes if frame_only mode

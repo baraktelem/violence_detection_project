@@ -244,38 +244,22 @@ def update_trackers(frame, tracker_list):
             active_trackers.append(tracker)
     return active_trackers
 
-def handle_retinaface_backtracking(detection, frame, frame_buffer, frame_count, tracker_list):
-    """Attempt to create a tracker by back-tracking through the frame buffer.
-    Returns True if a new tracker was created and appended to tracker_list, otherwise False."""
-    earliest_frame, earliest_detection = frame_buffer.find_earliest_new_detection(
-        detection['bbox'],
-        frame_count,
-        confidence_threshold=RETINAFACE_CONFIDENCE_THRESHOLD
-    )
-    if not (earliest_frame and earliest_detection):
-        return False
-
-    # Create new tracker starting from the earliest frame
-    new_tracker = Tracker(bbox_color=RETINAFACE_COLOR)
-    new_tracker.initialize_tracker(earliest_frame.frame, earliest_detection)
-
-    # Update tracker through all frames from earliest to current
-    intermediate_frames = frame_buffer.get_frames_between(
-        earliest_frame.frame_number,
-        frame_count
-    )
-    for intermediate_frame in intermediate_frames[1:]:  # skip earliest frame itself
-        is_active, _ = new_tracker.update_tracker(intermediate_frame.frame, advance_counter=True)
-        if not is_active:
-            return False  # back-tracking failed, do not append
-
-    tracker_list.append(new_tracker)
-    # Annotate original detection for display/logging purposes
-    detection['source'] = f"retinaface (backtracked from frame {earliest_frame.frame_number})"
-    return True
-
 def process_detections(frame, detections, tracker_list, source, frame_buffer=None, frame_count=None):
-    """Process new detections and update trackers with backtracking support"""
+    """
+    Process new detections and update trackers with backtracking support.
+    
+    For RetinaFace detections:
+    - Match detections to existing trackers
+    - Collect unmatched detections
+    - Backtrack all unmatched detections at once (updates buffer frames)
+    - Create fresh forward trackers for unmatched detections
+    
+    For Skeleton detections:
+    - Match detections to existing trackers
+    - Create new trackers immediately (no backtracking)
+    """
+    new_detections = []  # Collect unmatched detections
+    
     for detection in detections:
         matched = False
         
@@ -292,24 +276,38 @@ def process_detections(frame, detections, tracker_list, source, frame_buffer=Non
                 matched = True
                 break
         
-        # If no match found and we have RetinaFace detection, try backtracking
-        if (not matched) and (source == 'retinaface') and (frame_buffer is not None):
-            matched = handle_retinaface_backtracking(
-                detection,
-                frame,
-                frame_buffer,
-                frame_count,
-                tracker_list
-            )
-        
-        # If still no match, create new tracker normally
+        # Collect unmatched detections
         if not matched:
+            new_detections.append(detection)
+    
+    # Handle new detections
+    if new_detections:
+        if source == 'retinaface' and frame_buffer is not None:
+            # Backtrack all new RetinaFace detections to update buffer frames
+            print(f"\nFound {len(new_detections)} new RetinaFace detection(s)")
+            frame_buffer.backtrack_and_update_buffer(
+                new_detections,
+                frame_count,
+                confidence_threshold=RETINAFACE_CONFIDENCE_THRESHOLD,
+                iou_threshold=CREATE_NEW_TRACKER_THRESHOLD,
+                ssd_threshold=Tracker.CONFIDENCE_THRESHOLD,
+                tracker_color=RETINAFACE_COLOR
+            )
+            
+            # Create fresh forward trackers for the original new detections
+            for detection in new_detections:
+                new_tracker = Tracker(bbox_color=RETINAFACE_COLOR)
+                new_tracker.initialize_tracker(frame, detection)
+                tracker_list.append(new_tracker)
+                print(f"Created forward tracker with detection intervals: {new_tracker.get_detection_intervals()}")
+        else:
+            # Skeleton detections or no buffer - create trackers normally
             color = RETINAFACE_COLOR if source == 'retinaface' else SKELETON_COLOR
-            new_tracker = Tracker(bbox_color=color)
-            new_tracker.initialize_tracker(frame, detection)
-            tracker_list.append(new_tracker)
-            # Debug: Print detection intervals for new tracker
-            print(f"New tracker created with detection intervals: {new_tracker.get_detection_intervals()}")
+            for detection in new_detections:
+                new_tracker = Tracker(bbox_color=color)
+                new_tracker.initialize_tracker(frame, detection)
+                tracker_list.append(new_tracker)
+                print(f"New {source} tracker created with detection intervals: {new_tracker.get_detection_intervals()}")
 
 def anonymize_face_region(frame, bbox, method='black_rectangle'):
     """Anonymize a face region in the frame using the specified method
@@ -424,7 +422,7 @@ def draw_results(frame, detections_retinaface, detections_skeleton, active_track
                     x, y, w, h = map(int, bbox[:4])
                 color = TRACKER_COLOR
                 # Add indicator if tracker is in re-detection phase or waiting for detection
-                re_detection_indicator = " (re-detection)" if detection_source == 're-detection' else ""
+                re_detection_indicator = " (re-det)" if detection_source == 're-detection' else ""
                 waiting_indicator = " (waiting)" if waiting_for_detection else ""
                 # Get frame counter for tracker objects
                 frame_counter = getattr(tracker, 'frame_counter', -1) if not isinstance(tracker, dict) else tracker.get('frame_counter', -1)
@@ -516,9 +514,12 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
         frame_count += 1
         current_frame_detections = []
 
+        # Add frame to buffer FIRST (needed for backtracking to access current frame)
+        buffer_full = frame_buffer.add_frame(frame, frame_count)
+
         # Process RetinaFace detections
         detections_retinaface = []
-        if ENABLE_RETINAFACE and (frame_count <= 5 or frames_since_last_retinaface >= retinaface_freq_secs):
+        if ENABLE_RETINAFACE and (frame_count <= 15 or frames_since_last_retinaface >= retinaface_freq_secs):
             detections_retinaface = detect_faces_retinaface(frame)
             if detections_retinaface:
                 process_detections(frame, detections_retinaface, tracker_list, 'retinaface', frame_buffer, frame_count)
@@ -527,7 +528,7 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
 
         # Process Skeleton detections
         detections_skeleton = []
-        if ENABLE_SKELETON and (frame_count <= 5 or frames_since_last_skeleton >= SKELETON_DETECTION_FREQUENCY_FRAMES):
+        if ENABLE_SKELETON and (frame_count <= 15 or frames_since_last_skeleton >= SKELETON_DETECTION_FREQUENCY_FRAMES):
             detections_skeleton = detect_faces_skeleton_recursively(frame)
             if detections_skeleton:
                 process_detections(frame, detections_skeleton, tracker_list, 'skeleton', frame_buffer, frame_count)
@@ -578,9 +579,6 @@ def process_video(video_file: str, i: int, input_dir: str, output_dir: str, log_
             
             # Remove destroyed trackers from the list
             tracker_list = [tracker for tracker in tracker_list if tracker.tracker is not None]
-
-        # Add frame to buffer
-        buffer_full = frame_buffer.add_frame(frame, frame_count)
         
         # Update frame buffer with current detections and trackers
         frame_buffer.update_frame_detections(frame_count, current_frame_detections)

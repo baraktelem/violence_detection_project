@@ -7,6 +7,7 @@ opencv-contrib-python==4.8.1.78
 numpy==1.24.3
 retina-face==0.0.13
 mediapipe==0.10.7
+pillow==10.0.0
 
 # Transitive dependencies (automatically installed)
 # These will be populated when you run: pip freeze > requirements_lock.txt

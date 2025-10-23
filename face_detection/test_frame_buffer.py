@@ -1,3 +1,21 @@
+"""
+Unit test script for the FrameBuffer class.
+
+This script tests the core functionality of the FrameBuffer class, which stores recent video frames
+for retrospective analysis in the face detection system. The frame buffer enables the system to
+look back at previous frames when needed (e.g., when a tracker needs verification).
+
+Tests performed:
+- Frame addition: Adding multiple frames to the buffer with frame numbers
+- Buffer size management: Verifying the buffer maintains the specified size limit
+- IoU calculation: Testing the Intersection over Union calculation between bounding boxes
+- Frame retrieval: Getting specific frame ranges from the buffer
+- Frame removal: Popping the oldest frame from the buffer
+
+The test uses synthetic black frames with random noise to simulate real video frames,
+and prints results to console for verification.
+"""
+
 import cv2
 import numpy as np
 from frame_buffer import FrameBuffer

@@ -6,7 +6,7 @@ from typing import Tuple, Optional
 class Tracker:
     NUM_OF_FRAMES_TO_TRACK = 100  # Maximum number of frames to track an object before re-detection
     OVERLAP_THRESHOLD = 0.2
-    CONFIDENCE_THRESHOLD = 0.9  # Minimum confidence to consider tracking successful
+    CONFIDENCE_THRESHOLD = 0.85  # Minimum confidence to consider tracking successful
 
     def __init__(self, bbox_color=None, frames_to_track=NUM_OF_FRAMES_TO_TRACK):
         self.tracker = cv2.TrackerCSRT_create() 
@@ -144,11 +144,15 @@ class Tracker:
             self.detection_source = 're-detection'  # Change detection source to indicate re-detection phase
 
         ok, new_bbox = self.tracker.update(frame)  # Update the tracker with the new frame
-        if not ok:  # Tracking failed
-            self.destroy_tracker()
-            return False, None
-
-        # Update bbox and calculate confidence
+        
+        # Check for tracker failure first before updating bbox
+        if not ok or new_bbox is None:
+            # Tracker failed - request detection without updating bbox
+            self.needs_retinaface_detection = True
+            self.waiting_for_detection = True
+            return True, self.bbox  # Return last valid bbox, keep tracker alive for detection
+        
+        # Update bbox and calculate confidence (only if tracking succeeded)
         self.bbox = new_bbox
         confidence, region = self.calc_tracking_ssd(frame)
 

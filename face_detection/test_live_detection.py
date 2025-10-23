@@ -1,3 +1,25 @@
+"""
+Test script for the face detection and tracking system.
+
+This script tests the combined face detection system on a video file (00_fall.mp4) with live display.
+It demonstrates the integration of:
+- RetinaFace detection: High-accuracy face detection run at configurable intervals
+- Skeleton detection: Fast detection method for initial face discovery
+- Multi-tracker system: Tracks detected faces across frames with OpenCV trackers
+- Frame buffer: Stores recent frames for retrospective analysis
+- Dynamic detection: Triggers additional RetinaFace detections when trackers need verification
+
+Features:
+- Real-time visualization of detection results and active trackers
+- Interactive controls: pause/resume ('p'), step-by-step mode ('s'), quit ('q')
+- Frame-by-frame navigation with spacebar in step mode
+- On-screen display of frame count, tracker count, and detection statistics
+- Automatic tracker lifecycle management (creation, updating, destruction)
+
+The script processes the video frame by frame, applying detections at specified frequencies,
+updating trackers, and displaying annotated results with bounding boxes and labels.
+"""
+
 import cv2
 import os
 import sys

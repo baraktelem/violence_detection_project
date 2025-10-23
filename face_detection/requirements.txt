@@ -1,13 +1,20 @@
-opencv-python
-opencv-contrib-python
-roboflow
-supervision
+# Core computer vision dependencies
+opencv-contrib-python==4.11.0.86
+numpy==1.26.4
 
-# additional for skeleton:
-mediapipe
+# Face detection
+retina-face==0.0.17
+tf-keras==2.19.0
 
-# additional for frame buffer and tracker
-numpy
+# Pose estimation and skeleton detection
+mediapipe==0.10.21
 
-# RetinaFace dependency (PyPI version)
-retina-face
+# GUI image handling
+pillow==11.1.0
+
+# Build dependencies (required for Python 3.12+)
+setuptools==69.0.0
+wheel==0.42.0
+
+# Note: argparse, ctypes, threading, signal, time are built-in Python modules
+# Note: os, sys, datetime, collections, random, typing are built-in Python modules
