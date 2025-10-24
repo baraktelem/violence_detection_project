@@ -280,11 +280,12 @@ class FrameBuffer:
                 )
                 
                 if retinaface_detections:
-                    # Validate existing backward trackers
+                    # Validate and reinitialize existing backward trackers
                     validated_trackers = []
                     for tracker in backward_trackers:
                         # Check if this tracker matches any RetinaFace detection
                         tracker_validated = False
+                        matching_detection = None
                         for detection in retinaface_detections:
                             # Convert tracker bbox to [x1, y1, x2, y2] format
                             if isinstance(tracker.bbox, tuple) and len(tracker.bbox) == 4:
@@ -296,10 +297,13 @@ class FrameBuffer:
                             iou = self.calculate_iou(tracker_bbox_xyxy, detection['bbox'])
                             if iou > iou_threshold:
                                 tracker_validated = True
-                                print(f"    Tracker validated (IoU: {iou:.3f})")
+                                matching_detection = detection
+                                print(f"    Tracker validated (IoU: {iou:.3f}), reinitializing with RetinaFace bbox")
                                 break
                         
-                        if tracker_validated:
+                        if tracker_validated and matching_detection:
+                            # Reinitialize tracker with accurate RetinaFace detection to recalibrate
+                            tracker.initialize_tracker(buffered_frame.frame, matching_detection)
                             validated_trackers.append(tracker)
                         else:
                             print(f"    Tracker not validated by RetinaFace, closing")
