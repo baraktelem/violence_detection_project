@@ -1,0 +1,12 @@
+# Core computer vision dependencies
+opencv-contrib-python==4.8.1.78
+numpy==1.24.3
+
+# Face detection
+retina-face==0.0.13
+
+# Pose estimation and skeleton detection
+mediapipe==0.10.7
+
+# Note: argparse, ctypes, threading, signal, time are built-in Python modules
+# Note: os, sys, datetime, collections, random, typing are built-in Python modules
