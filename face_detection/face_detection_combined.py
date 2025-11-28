@@ -331,13 +331,29 @@ def anonymize_face_region(frame, bbox, method='black_rectangle'):
         # Draw a black rectangle over the face region
         cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 0), -1)
     elif method == 'gaussian_blur':
+        # Clamp coordinates to frame boundaries to prevent empty regions
+        height, width = frame.shape[:2]
+        x1 = max(0, min(x1, width - 1))
+        y1 = max(0, min(y1, height - 1))
+        x2 = max(x1 + 1, min(x2, width))  # Ensure x2 > x1
+        y2 = max(y1 + 1, min(y2, height))  # Ensure y2 > y1
+        
         # Extract the face region
         face_region = frame[y1:y2, x1:x2]
         if face_region.size > 0:  # Ensure the region is valid
-            # Apply Gaussian blur to the face region
-            blurred_face = cv2.GaussianBlur(face_region, (GAUSSIAN_BLUR_KERNEL_SIZE, GAUSSIAN_BLUR_KERNEL_SIZE), 0)
-            # Replace the original region with the blurred version
-            frame[y1:y2, x1:x2] = blurred_face
+            # Ensure blur kernel is smaller than face region dimensions
+            region_h, region_w = face_region.shape[:2]
+            max_kernel = min(region_w, region_h)
+            
+            # Skip blurring if region is too small (need at least 3x3 for blur)
+            if max_kernel >= 3:
+                # Clamp kernel size to fit within region (must be odd)
+                kernel_size = min(GAUSSIAN_BLUR_KERNEL_SIZE, max_kernel if max_kernel % 2 == 1 else max_kernel - 1)
+                
+                # Apply Gaussian blur to the face region
+                blurred_face = cv2.GaussianBlur(face_region, (kernel_size, kernel_size), 0)
+                # Replace the original region with the blurred version
+                frame[y1:y2, x1:x2] = blurred_face
     
     return frame
 

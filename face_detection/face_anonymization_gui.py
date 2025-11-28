@@ -1958,11 +1958,24 @@ class FaceAnonymizationGUI:
         if anon_method == 'frame_only':
             return frame_rgb
         
+        # Get frame dimensions
+        height, width = frame_rgb.shape[:2]
+        
         # Apply anonymization to each tracker
         for tracker_data in self.trackers.values():
             if frame_number in tracker_data['frames']:
                 bbox = tracker_data['frames'][frame_number]
                 x1, y1, x2, y2 = map(int, bbox)
+                
+                # Clamp coordinates to frame boundaries
+                x1 = max(0, min(x1, width - 1))
+                y1 = max(0, min(y1, height - 1))
+                x2 = max(0, min(x2, width))
+                y2 = max(0, min(y2, height))
+                
+                # Ensure valid region
+                if x2 <= x1 or y2 <= y1:
+                    continue
                 
                 if anon_method == 'black_rectangle':
                     cv2.rectangle(frame_rgb, (x1, y1), (x2, y2), (0, 0, 0), -1)
@@ -1974,6 +1987,15 @@ class FaceAnonymizationGUI:
                         blur_val = int(float(self.manual_blur_strength.get()))
                         if blur_val % 2 == 0:
                             blur_val += 1
+                        
+                        # Ensure blur kernel is smaller than face region
+                        region_h, region_w = face_region.shape[:2]
+                        max_kernel = min(region_w, region_h)
+                        if max_kernel < 3:
+                            # Region too small to blur, skip
+                            continue
+                        blur_val = min(blur_val, max_kernel if max_kernel % 2 == 1 else max_kernel - 1)
+                        
                         blurred = cv2.GaussianBlur(face_region, (blur_val, blur_val), 0)
                         frame_rgb[y1:y2, x1:x2] = blurred
         
@@ -2074,12 +2096,25 @@ class FaceAnonymizationGUI:
                 # Convert to RGB for processing
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 
+                # Get frame dimensions
+                frame_height, frame_width = frame_rgb.shape[:2]
+                
                 # Apply anonymization
                 if anon_method != 'frame_only':
                     for tracker_data in self.trackers.values():
                         if frame_num in tracker_data['frames']:
                             bbox = tracker_data['frames'][frame_num]
                             x1, y1, x2, y2 = map(int, bbox)
+                            
+                            # Clamp coordinates to frame boundaries
+                            x1 = max(0, min(x1, frame_width - 1))
+                            y1 = max(0, min(y1, frame_height - 1))
+                            x2 = max(0, min(x2, frame_width))
+                            y2 = max(0, min(y2, frame_height))
+                            
+                            # Ensure valid region
+                            if x2 <= x1 or y2 <= y1:
+                                continue
                             
                             if anon_method == 'black_rectangle':
                                 cv2.rectangle(frame_rgb, (x1, y1), (x2, y2), (0, 0, 0), -1)
@@ -2090,6 +2125,15 @@ class FaceAnonymizationGUI:
                                     blur_val = int(float(self.manual_blur_strength.get()))
                                     if blur_val % 2 == 0:
                                         blur_val += 1
+                                    
+                                    # Ensure blur kernel is smaller than face region
+                                    region_h, region_w = face_region.shape[:2]
+                                    max_kernel = min(region_w, region_h)
+                                    if max_kernel < 3:
+                                        # Region too small to blur, skip
+                                        continue
+                                    blur_val = min(blur_val, max_kernel if max_kernel % 2 == 1 else max_kernel - 1)
+                                    
                                     blurred = cv2.GaussianBlur(face_region, (blur_val, blur_val), 0)
                                     frame_rgb[y1:y2, x1:x2] = blurred
                 
@@ -2099,6 +2143,17 @@ class FaceAnonymizationGUI:
                         if frame_num in tracker_data['frames']:
                             bbox = tracker_data['frames'][frame_num]
                             x1, y1, x2, y2 = map(int, bbox)
+                            
+                            # Clamp coordinates to frame boundaries
+                            x1 = max(0, min(x1, frame_width - 1))
+                            y1 = max(0, min(y1, frame_height - 1))
+                            x2 = max(0, min(x2, frame_width))
+                            y2 = max(0, min(y2, frame_height))
+                            
+                            # Skip invalid regions
+                            if x2 <= x1 or y2 <= y1:
+                                continue
+                            
                             color = tracker_data['color']
                             cv2.rectangle(frame_rgb, (x1, y1), (x2, y2), color, 2)
                             tracker_id = tracker_data['id']
