@@ -12,6 +12,10 @@ import glob
 # from face_detection_combined import process_video
 
 class FaceAnonymizationGUI:
+    # Playback mode constants
+    PLAYBACK_MODE_STEPS = "Frame by Frame"
+    PLAYBACK_STEP_DELAY_MS = 500  # 0.5 seconds per frame in Steps mode
+    
     def __init__(self, root):
         self.root = root
         self.root.title("Face Anonymization Tool")
@@ -454,8 +458,8 @@ class FaceAnonymizationGUI:
         ttk.Label(speed_frame, text="Speed:").pack(side='left', padx=5)
         self.speed_var = tk.StringVar(value="1.0x")
         speed_combo = ttk.Combobox(speed_frame, textvariable=self.speed_var, 
-                                   values=["0.25x", "0.5x", "1.0x", "2.0x"], 
-                                   width=8, state='readonly')
+                                   values=["0.25x", "0.5x", "1.0x", "2.0x", self.PLAYBACK_MODE_STEPS], 
+                                   width=12, state='readonly')
         speed_combo.pack(side='left', padx=5)
         speed_combo.bind('<<ComboboxSelected>>', self.on_speed_change)
         
@@ -1572,7 +1576,11 @@ class FaceAnonymizationGUI:
             return
         
         # Calculate delay based on FPS and playback speed
-        delay = int((1000 / self.video_fps) / self.playback_speed)
+        # Special case: Steps mode with fixed delay per frame
+        if self.speed_var.get() == self.PLAYBACK_MODE_STEPS:
+            delay = self.PLAYBACK_STEP_DELAY_MS
+        else:
+            delay = int((1000 / self.video_fps) / self.playback_speed)
         
         # Move to next frame
         next_frame = self.current_frame_number + 1
@@ -1608,7 +1616,11 @@ class FaceAnonymizationGUI:
     def on_speed_change(self, event=None):
         """Handle playback speed change"""
         speed_str = self.speed_var.get()
-        self.playback_speed = float(speed_str.replace('x', ''))
+        # Special case: Steps mode doesn't use playback_speed multiplier
+        if speed_str == self.PLAYBACK_MODE_STEPS:
+            self.playback_speed = 1.0  # Not used in Steps mode
+        else:
+            self.playback_speed = float(speed_str.replace('x', ''))
     
     # === Tracker Management Functions ===
     
